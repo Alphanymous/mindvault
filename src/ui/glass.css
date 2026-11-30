@@ -209,6 +209,10 @@ input[type='range']::-webkit-slider-thumb {
 .md-tool { display: inline-grid; place-items: center; width: 36px; height: 34px; flex: none; border-radius: var(--r); color: var(--muted); transition: background .15s, color .15s; }
 .md-tool:hover { background: var(--surface-2); color: var(--text); }
 .md-tool.lead { color: var(--blue); background: color-mix(in srgb, var(--blue) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--blue) 30%, transparent); margin-right: 4px; }
+/* Picture and Carousel: worded, so they are found at a glance (icons alone were missed on phones). */
+.md-tool.labeled { display: inline-flex; gap: 6px; width: auto; padding: 0 11px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.md-tool.accent { color: var(--accent-2); background: color-mix(in srgb, var(--accent-2) 12%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-2) 30%, transparent); margin-right: 6px; }
+.md-tool:disabled { opacity: .55; cursor: default; }
 .md-hint { flex: none; white-space: nowrap; font: 500 11.5px var(--mono); color: var(--muted); padding: 0 8px; text-transform: uppercase; letter-spacing: .06em; }
 .editor textarea { font-family: var(--mono); font-size: 14px; line-height: 24px; border-radius: var(--r-md); background: var(--well); }
 .ac { border-radius: var(--r-md); }

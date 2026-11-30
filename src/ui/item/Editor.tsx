@@ -155,11 +155,13 @@ export function Editor({ value, onChange, selfId }: { value: string; onChange(v:
     <div className="editor">
       <div className="md-toolbar glass" role="toolbar" aria-label="Formatting">
         {/* Pictures first: on phones the toolbar scrolls sideways and the end is out of sight. */}
-        <button type="button" className="md-tool" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(false)} disabled={adding > 0} aria-label={adding ? 'Adding picture' : 'Add picture'} title="Add pictures (or paste / drop them)">
+        <button type="button" className="md-tool labeled" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(false)} disabled={adding > 0} title="Add pictures (or paste / drop them)">
           <Icon name={adding ? 'spin' : 'image'} size={17} />
+          <span>{adding ? 'Adding…' : 'Picture'}</span>
         </button>
-        <button type="button" className="md-tool" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(true)} disabled={adding > 0} aria-label="Carousel" title={`Carousel: swipeable pictures, up to ${MAX_CAROUSEL}. Tap again to add the next one.`}>
+        <button type="button" className="md-tool labeled accent" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(true)} disabled={adding > 0} title={`Upload pictures into a swipeable carousel, up to ${MAX_CAROUSEL}. Tap again to add more.`}>
           <Icon name="carousel" size={17} />
+          <span>Carousel</span>
         </button>
         {TOOLS.map((t) => (
           <button key={t.kind} type="button" className={`md-tool ${t.kind === 'wikilink' ? 'lead' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={() => format(t.kind)} aria-label={t.label} title={t.label}>
