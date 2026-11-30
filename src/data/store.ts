@@ -3,6 +3,7 @@ import { buildLinkIndex, renameWikiLinks, type LinkIndex } from '../core/links'
 import { classify, refineWithLlm, type ClassifyInput } from '../core/classify'
 import { DEFAULT_SETTINGS, type Item, type ItemType, type Settings, type Suggestion } from '../core/types'
 import { onlyNewer } from '../sync/plan'
+import { copyToMemory } from '../core/memoryBlob'
 import { blobsDb, itemsDb, metaDb } from './db'
 
 export interface State {
@@ -93,6 +94,9 @@ export interface NewItemInput extends ClassifyInput {
 
 /** Create an item, classify it and place it in the inbox (or straight into the library). */
 export async function createItem(input: NewItemInput): Promise<Item> {
+  // Read the bytes first and store that copy, never the picked File itself: IndexedDB can't write a File whose
+  // file on disk changed after it was picked ("Failed to write blobs"), and classifying can take a while.
+  const blob = input.blob ? await copyToMemory(input.blob, input.mime || input.blob.type || 'application/octet-stream') : undefined
   const now = Date.now()
   const id = newId()
   const existing = state.items
@@ -108,9 +112,9 @@ export async function createItem(input: NewItemInput): Promise<Item> {
   }
   const title = (input.title?.trim() || firstLine(input.content) || input.fileName || 'Untitled').slice(0, 140)
   let blobId: string | undefined
-  if (input.blob) {
+  if (blob) {
     blobId = id
-    await blobsDb.put({ id, mime: input.mime ?? input.blob.type ?? 'application/octet-stream', data: input.blob, updatedAt: now })
+    await blobsDb.put({ id, mime: blob.type, data: blob, updatedAt: now })
   }
   // Captures file themselves: the suggested folder and tags are applied straight away.
   const item: Item = {

@@ -3,6 +3,7 @@ import type { Item } from '../core/types'
 import { createItem } from '../data/store'
 import { recognizeImage } from './ocr'
 import { extractPdf } from './pdf'
+import { copyToMemory } from '../core/memoryBlob'
 import type { ClipPayload } from '../sync/pairing'
 import { parseShared, type SharedInput } from './shared'
 import { logError } from '../data/errorLog'
@@ -151,43 +152,46 @@ async function captureUrlLinkOnly(clip: ClipPayload): Promise<CaptureResult> {
   return { item, warning: 'No readable text on that page. Saved the link only.' }
 }
 
-export async function captureScreenshot(image: File | Blob, title?: string): Promise<CaptureResult> {
+/** Saves an image as a file item. `fileName` names a Blob that has no name of its own. */
+export async function captureScreenshot(image: File | Blob, title?: string, fileName?: string): Promise<CaptureResult> {
   try {
-    const file = image instanceof File ? image : new File([image], 'screenshot.png', { type: 'image/png' })
-    const name = file.name || 'screenshot.png'
-    const lower = name.toLowerCase()
-    
-    if (lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg') || lower.endsWith('.webp')) {
-      const item = await createItem({
-        type: 'file',
-        title: title || titleFromFileName(name),
-        content: `Screenshot: ${name}`,
-        fileName: name,
-        mime: file.type || 'image/png',
-        size: file.size,
-        blob: file,
-      })
-      return { item }
-    }
-    return { error: 'Unsupported image format' }
+    const name = fileName || (image instanceof File && image.name) || 'screenshot.png'
+    if (!/\.(png|jpe?g|webp)$/i.test(name)) return { error: 'Unsupported image format' }
+    const item = await createItem({
+      type: 'file',
+      title: title || titleFromFileName(name),
+      content: `Screenshot: ${name}`,
+      fileName: name,
+      mime: image.type || 'image/png',
+      size: image.size,
+      blob: image,
+    })
+    return { item }
   } catch (e) {
     return { error: `Screenshot capture failed: ${e instanceof Error ? e.message : String(e)}` }
   }
 }
 
 export async function captureImageWithOCR(image: File | Blob, title?: string): Promise<CaptureResult> {
-  const file = image instanceof File ? image : new File([image], 'screenshot.png', { type: image.type || 'image/png' })
-  const name = file.name || 'screenshot.png'
+  const name = (image instanceof File && image.name) || 'screenshot.png'
+  // Read the picked image once, up front: OCR and storage both use this in-memory copy, so a file that changes
+  // or disappears after it was picked can't fail the save with "Failed to write blobs" (core/memoryBlob).
+  let file: Blob
+  try {
+    file = await copyToMemory(image, image.type || 'image/png')
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : String(e) }
+  }
   let text = ''
   try {
     text = await recognizeImage(file)
   } catch (e) {
     // Keep the picture even when reading it fails.
-    const saved = await captureScreenshot(file, title)
+    const saved = await captureScreenshot(file, title, name)
     return saved.item ? { item: saved.item, warning: `Could not read text from the image (${e instanceof Error ? e.message : String(e)}). Saved the image only.` } : saved
   }
   if (!text) {
-    const saved = await captureScreenshot(file, title)
+    const saved = await captureScreenshot(file, title, name)
     return saved.item ? { item: saved.item, warning: 'No text found in the image. Saved the image only.' } : saved
   }
   try {

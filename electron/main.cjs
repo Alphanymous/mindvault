@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain, net, shell, Menu } = require('electron')
+const { app, BrowserWindow, desktopCapturer, dialog, ipcMain, net, shell, Menu } = require('electron')
 const http = require('node:http')
 const os = require('node:os')
 const path = require('node:path')

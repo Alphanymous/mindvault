@@ -74,6 +74,7 @@ export function Capture({ onClose, initial = '', dictate = false }: { onClose():
         else toast('Image saved with its text', 'ok', { label: 'View', href: '#/library?c=new' })
         onClose()
       } else if (result.error) {
+        logError('image-to-text', result.error, file.name)
         toast(result.error, 'error')
       }
     } finally {
