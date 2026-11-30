@@ -157,6 +157,15 @@ const ICONS: Record<string, ReactNode> = {
       {P('M20 15.5l-4.5-4.5L6 20')}
     </>
   ),
+  carousel: (
+    <>
+      {P('M7 5h12a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z')}
+      {P('M3 8v9a1 1 0 0 0 1 1')}
+      {P('M20 13.5l-3.5-3.5L9 17')}
+      {C(10.5, 9, 1.3)}
+      {P('M10 21h.01M13 21h.01M16 21h.01')}
+    </>
+  ),
 }
 
 export type IconName = keyof typeof ICONS

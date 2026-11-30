@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blobRefs, fitWithin, imageIds, imageMarkdown, picturesBlock, shrinkTarget, withoutImageLinks } from './images'
+import { addToCarousel, blobRefs, carouselAt, fitWithin, imageIds, imageMarkdown, picturesBlock, shrinkTarget, withoutImageLinks } from './images'
 
 describe('imageMarkdown', () => {
   it('writes a Markdown image pointing at the stored picture', () => {
@@ -84,5 +84,44 @@ describe('shrinkTarget', () => {
     expect(shrinkTarget('image/svg+xml')).toBeNull()
     expect(shrinkTarget('image/heic')).toBeNull()
     expect(shrinkTarget('')).toBeNull()
+  })
+})
+
+const p = (n: number) => `![p${n}](mv-image:picture${String(n).padStart(4, '0')})`
+
+describe('carouselAt', () => {
+  it('finds the pictures right before the cursor, on the fresh line the editor leaves after them', () => {
+    const value = `Intro\n\n${p(1)}\n${p(2)}\n`
+    expect(carouselAt(value, value.length, value.length)).toEqual({ at: value.length - 1, count: 2 })
+  })
+
+  it('counts a single picture as a carousel to add to', () => {
+    const value = `${p(1)}\n\nAfter`
+    expect(carouselAt(value, p(1).length, p(1).length)).toEqual({ at: p(1).length, count: 1 })
+  })
+
+  it('finds nothing when the cursor follows words', () => {
+    const value = `${p(1)}\nWords`
+    expect(carouselAt(value, value.length, value.length)).toBeNull()
+  })
+
+  it('finds nothing when text is selected', () => {
+    const value = `${p(1)}\n`
+    expect(carouselAt(value, 0, value.length)).toBeNull()
+  })
+
+  it('finds nothing in an empty note', () => {
+    expect(carouselAt('', 0, 0)).toBeNull()
+  })
+})
+
+describe('addToCarousel', () => {
+  it('adds the new pictures to the end of the carousel and keeps what follows', () => {
+    const value = `${p(1)}\n${p(2)}\n\nAfter`
+    const cursor = `${p(1)}\n${p(2)}`.length
+    const edit = addToCarousel(value, { at: cursor, count: 2 }, [p(3)])
+    expect(edit.value).toBe(`${p(1)}\n${p(2)}\n${p(3)}\n\nAfter`)
+    expect(edit.start).toBe(cursor + 1 + p(3).length)
+    expect(edit.end).toBe(edit.start)
   })
 })

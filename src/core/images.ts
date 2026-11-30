@@ -1,3 +1,4 @@
+import type { Edit } from './format'
 import { stripCode, titleFromFileName } from './markdown'
 
 /**
@@ -10,6 +11,7 @@ export const IMAGE_SCHEME = 'mv-image:'
 const ID = '[A-Za-z0-9_-]{6,64}'
 const ID_ONLY = new RegExp(`^${ID}$`)
 const IMAGE_RE = new RegExp(`!\\[[^\\]\\n]*\\]\\(${IMAGE_SCHEME}(${ID})\\)`, 'g')
+const PICTURE_LINE = new RegExp(`^!\\[[^\\]\\n]*\\]\\(${IMAGE_SCHEME}${ID}\\)$`)
 const IMAGE_LINK_RE = new RegExp(`!\\[([^\\]\\n]*)\\]\\(${IMAGE_SCHEME}[^)\\s]*\\)`, 'g')
 /** Names phones and clipboards give pictures; they say nothing, so the description becomes "Picture". */
 const GENERIC_NAME = /^(image|img|picture|pasted image|clipboard|photo)(\s*\d+)?$/i
@@ -62,4 +64,36 @@ export function shrinkTarget(mime: string): 'image/jpeg' | 'image/webp' | null {
   if (/^image\/(jpe?g|pjpeg)$/i.test(mime)) return 'image/jpeg'
   if (/^image\/(png|webp|avif|bmp)$/i.test(mime)) return 'image/webp'
   return null
+}
+
+/** A carousel (or a single picture) in the text: where new pictures join it, and how many it holds now. */
+export interface CarouselSpot {
+  at: number
+  count: number
+}
+
+/**
+ * The carousel the cursor is on or right after (blank lines between are fine), so the Carousel button adds to it:
+ * pictures can then be picked one at a time. A single picture counts, and becomes a carousel with the next one.
+ * Null when text is selected, or when words come before the cursor.
+ */
+export function carouselAt(value: string, from: number, to: number): CarouselSpot | null {
+  if (from !== to) return null
+  const at = value.slice(0, from).replace(/\s+$/, '').length
+  if (!at) return null
+  const gap = value.lastIndexOf('\n\n', at - 1)
+  const end = value.indexOf('\n\n', at)
+  const lines = value
+    .slice(gap < 0 ? 0 : gap + 2, end < 0 ? value.length : end)
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean)
+  return lines.length && lines.every((l) => PICTURE_LINE.test(l)) ? { at, count: lines.length } : null
+}
+
+/** Add pictures to the end of a carousel found by carouselAt; the cursor lands after the last one added. */
+export function addToCarousel(value: string, spot: CarouselSpot, pictures: string[]): Edit {
+  const text = '\n' + picturesBlock(pictures)
+  const pos = spot.at + text.length
+  return { value: value.slice(0, spot.at) + text + value.slice(spot.at), start: pos, end: pos }
 }

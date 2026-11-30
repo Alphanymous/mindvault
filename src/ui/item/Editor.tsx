@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { applyFormat, diffEdit, insertBlock, type Edit, type FormatKind } from '../../core/format'
-import { imageMarkdown, MAX_CAROUSEL, picturesBlock } from '../../core/images'
+import { addToCarousel, carouselAt, imageMarkdown, MAX_CAROUSEL, picturesBlock } from '../../core/images'
 import { logError } from '../../data/errorLog'
 import { saveImage, useAppState } from '../../data/store'
 import { Icon } from '../Icon'
@@ -104,16 +104,26 @@ export function Editor({ value, onChange, selfId }: { value: string; onChange(v:
   // Pictures being stored right now; pastes and drops during a save go through too.
   const [adding, setAdding] = useState(0)
   const pictureInput = useRef<HTMLInputElement>(null)
+  // Which toolbar button opened the picker: Carousel adds to the carousel at the cursor.
+  const toCarousel = useRef(false)
+
+  const pick = (carousel: boolean) => {
+    toCarousel.current = carousel
+    pictureInput.current?.click()
+  }
 
   /**
    * Store pictures (pasted, dropped or picked), made smaller first, and put them in the note where the cursor is.
    * Several added together become one carousel (core/images `picturesBlock`), of at most MAX_CAROUSEL pictures.
+   * With `carousel`, they join the carousel (or single picture) at the cursor, so phones can pick one at a time.
    */
-  const addPictures = async (picked: File[]) => {
+  const addPictures = async (picked: File[], carousel = false) => {
     const el = ref.current
     if (!el || !picked.length) return
-    const files = picked.slice(0, MAX_CAROUSEL)
-    if (picked.length > MAX_CAROUSEL) toast(`A carousel holds up to ${MAX_CAROUSEL} pictures. The first ${MAX_CAROUSEL} were added.`, 'warn')
+    const spot = carousel ? carouselAt(el.value, el.selectionStart, el.selectionEnd) : null
+    const room = spot && spot.count < MAX_CAROUSEL ? MAX_CAROUSEL - spot.count : MAX_CAROUSEL
+    const files = picked.slice(0, room)
+    if (picked.length > room) toast(`A carousel holds up to ${MAX_CAROUSEL} pictures. ${room === 1 ? 'One was' : `${room} were`} added.`, 'warn')
     setAdding((n) => n + 1)
     const blocks: string[] = []
     try {
@@ -124,8 +134,13 @@ export function Editor({ value, onChange, selfId }: { value: string; onChange(v:
     } finally {
       setAdding((n) => n - 1)
     }
+    if (!blocks.length) return
     // Read the cursor after saving: typing may have moved it while the pictures were stored.
-    if (blocks.length) commitEdit(el, insertBlock(el.value, el.selectionStart, el.selectionEnd, picturesBlock(blocks)), onChange, () => detect(el))
+    const now = carousel ? carouselAt(el.value, el.selectionStart, el.selectionEnd) : null
+    const join = now && now.count + blocks.length <= MAX_CAROUSEL
+    const edit = join ? addToCarousel(el.value, now, blocks) : insertBlock(el.value, el.selectionStart, el.selectionEnd, picturesBlock(blocks))
+    commitEdit(el, edit, onChange, () => detect(el))
+    if (carousel && !join && blocks.length === 1) toast('Carousel started. Tap Carousel again to add the next picture.')
   }
 
   const imageFiles = (list: FileList | null | undefined) => [...(list ?? [])].filter((f) => f.type.startsWith('image/'))
@@ -139,14 +154,18 @@ export function Editor({ value, onChange, selfId }: { value: string; onChange(v:
   return (
     <div className="editor">
       <div className="md-toolbar glass" role="toolbar" aria-label="Formatting">
+        {/* Pictures first: on phones the toolbar scrolls sideways and the end is out of sight. */}
+        <button type="button" className="md-tool" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(false)} disabled={adding > 0} aria-label={adding ? 'Adding picture' : 'Add picture'} title="Add pictures (or paste / drop them)">
+          <Icon name={adding ? 'spin' : 'image'} size={17} />
+        </button>
+        <button type="button" className="md-tool" onMouseDown={(e) => e.preventDefault()} onClick={() => pick(true)} disabled={adding > 0} aria-label="Carousel" title={`Carousel: swipeable pictures, up to ${MAX_CAROUSEL}. Tap again to add the next one.`}>
+          <Icon name="carousel" size={17} />
+        </button>
         {TOOLS.map((t) => (
           <button key={t.kind} type="button" className={`md-tool ${t.kind === 'wikilink' ? 'lead' : ''}`} onMouseDown={(e) => e.preventDefault()} onClick={() => format(t.kind)} aria-label={t.label} title={t.label}>
             <Icon name={t.icon} size={17} />
           </button>
         ))}
-        <button type="button" className="md-tool" onMouseDown={(e) => e.preventDefault()} onClick={() => pictureInput.current?.click()} disabled={adding > 0} aria-label={adding ? 'Adding picture' : 'Add picture'} title={`Add pictures: pick several (up to ${MAX_CAROUSEL}) for a carousel, or paste / drop`}>
-          <Icon name={adding ? 'spin' : 'image'} size={17} />
-        </button>
         <input
           ref={pictureInput}
           type="file"
@@ -156,7 +175,7 @@ export function Editor({ value, onChange, selfId }: { value: string; onChange(v:
           onChange={(e) => {
             const picked = [...(e.target.files ?? [])]
             e.target.value = ''
-            void addPictures(picked)
+            void addPictures(picked, toCarousel.current)
           }}
         />
         <span className="spacer" />
