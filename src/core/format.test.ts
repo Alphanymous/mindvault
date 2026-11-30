@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { applyFormat, diffEdit } from './format'
+import { applyFormat, diffEdit, insertBlock } from './format'
 
 describe('applyFormat', () => {
   it('wraps the selection in bold, italic, code and wikilink marks and keeps it selected', () => {
@@ -106,5 +106,35 @@ describe('diffEdit', () => {
       const d = diffEdit(a, b)!
       expect(a.slice(0, d.from) + d.text + a.slice(d.to)).toBe(b)
     }
+  })
+})
+
+
+describe('insertBlock', () => {
+  const PIC = '![Picture](mv-image:abcdef0123)'
+
+  it('puts a block on its own paragraph in the middle of a line, cursor after it', () => {
+    const r = insertBlock('before after', 7, 7, PIC)
+    expect(r.value).toBe(`before \n\n${PIC}\n\nafter`)
+    expect(r.start).toBe(r.end)
+    expect(r.value.slice(0, r.start)).toBe(`before \n\n${PIC}\n\n`)
+  })
+
+  it('adds no extra blank lines where there already are some', () => {
+    expect(insertBlock('one\n\n\n\ntwo', 5, 5, PIC).value).toBe(`one\n\n${PIC}\n\ntwo`)
+  })
+
+  it('starts a fresh line for typing after a block added at the end', () => {
+    const r = insertBlock('Notes', 5, 5, PIC)
+    expect(r.value).toBe(`Notes\n\n${PIC}\n`)
+    expect(r.start).toBe(r.value.length)
+  })
+
+  it('fills an empty note without leading blank lines', () => {
+    expect(insertBlock('', 0, 0, PIC).value).toBe(`${PIC}\n`)
+  })
+
+  it('replaces the selected text', () => {
+    expect(insertBlock('keep DROP keep', 5, 9, PIC).value).toBe(`keep \n\n${PIC}\n\n keep`)
   })
 })

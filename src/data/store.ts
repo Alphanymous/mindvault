@@ -3,6 +3,7 @@ import { buildLinkIndex, renameWikiLinks, type LinkIndex } from '../core/links'
 import { classify, refineWithLlm, type ClassifyInput } from '../core/classify'
 import { DEFAULT_SETTINGS, type Item, type ItemType, type Settings, type Suggestion } from '../core/types'
 import { onlyNewer } from '../sync/plan'
+import { blobRefs } from '../core/images'
 import { copyToMemory } from '../core/memoryBlob'
 import { blobsDb, itemsDb, metaDb } from './db'
 
@@ -194,8 +195,38 @@ export async function fileWaitingItems() {
 export async function deleteItem(id: string) {
   const it = state.items.find((i) => i.id === id)
   if (!it) return
-  if (it.blobId) await blobsDb.delete(it.blobId)
+  for (const ref of filesOnlyUsedBy(it)) await blobsDb.delete(ref)
   await updateItem(id, { deleted: true, content: '', blobId: undefined })
+}
+
+/**
+ * Stored files an item needs (its original and the pictures in its text) that no other live item shows, so they
+ * can be freed with it. A picture copied into a second note stays. Removing a picture from the text keeps the
+ * file, so undo can bring it back.
+ */
+function filesOnlyUsedBy(item: Item): string[] {
+  const used = new Set(state.items.filter((i) => i.id !== item.id).flatMap(blobRefs))
+  return blobRefs(item).filter((ref) => !used.has(ref))
+}
+
+/** Largest picture a note can hold: big enough for any phone photo, small enough to sync between devices. */
+export const MAX_IMAGE_MB = 25
+const IMAGE_NAME = /\.(png|jpe?g|gif|webp|avif|bmp|svg)$/i
+
+/** Store a picture for a note and return its id (write it into the text with core/images `imageMarkdown`). */
+export async function saveImage(file: Blob): Promise<string> {
+  const name = file instanceof File && file.name ? file.name : 'The picture'
+  if (/\.hei[cf]$/i.test(name) || /^image\/hei[cf]/.test(file.type)) {
+    throw new Error(`${name} is a HEIC photo, which can't be shown here. Save it as JPG first.`)
+  }
+  const isImage = file.type ? file.type.startsWith('image/') : IMAGE_NAME.test(name)
+  if (!isImage) throw new Error(`${name} is not a picture.`)
+  const mb = file.size / (1024 * 1024)
+  if (mb > MAX_IMAGE_MB) throw new Error(`${name} is too large (${Math.round(mb)} MB). Pictures can be up to ${MAX_IMAGE_MB} MB.`)
+  const data = await copyToMemory(file, file.type || 'image/png')
+  const id = newId()
+  await blobsDb.put({ id, mime: data.type, data, updatedAt: Date.now() })
+  return id
 }
 
 /** Apply items downloaded by a sync. Copies older than what is stored now (edited during the sync) are dropped. */
@@ -209,10 +240,11 @@ export async function replaceItemsFromSync(incoming: Item[]) {
   const map = new Map(state.items.map((i) => [i.id, i]))
   for (const i of onlyNewer(map, items)) map.set(i.id, i)
   commit([...map.values()])
-  // A deletion from another device also frees the original file stored here.
+  // A deletion from another device also frees the files stored here for it (original and pictures).
   for (const i of items) {
-    const old = before.get(i.id)?.blobId
-    if (i.deleted && old) await blobsDb.delete(old)
+    const old = before.get(i.id)
+    if (!i.deleted || !old) continue
+    for (const ref of filesOnlyUsedBy(old)) await blobsDb.delete(ref)
   }
 }
 

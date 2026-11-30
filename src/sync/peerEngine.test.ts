@@ -92,6 +92,48 @@ describe('peer sync protocol', () => {
     expect(pc.blobs.get('blobphone02')).toEqual({ mime: 'application/pdf', b64: 'UEg=' })
   })
 
+  it('moves pictures inside notes with their note, both directions', async () => {
+    const onPhone = mk('trip', 10, { content: 'Day one\n\n![beach](mv-image:imgphone01)' })
+    const onPc = mk('plan', 11, { content: '![board](mv-image:imgpc00001) and ![beach](mv-image:imgphone01)' })
+    const phone = device([onPhone], { imgphone01: { mime: 'image/jpeg', b64: 'SlBH' } })
+    const pc = device([onPc], { imgpc00001: { mime: 'image/png', b64: 'UE5H' } })
+
+    const report = await syncWithPeer(phone, link(pc))
+
+    expect(report).toEqual({ pushed: 1, pulled: 1, skipped: 0 })
+    expect(pc.blobs.get('imgphone01')).toEqual({ mime: 'image/jpeg', b64: 'SlBH' })
+    expect(phone.blobs.get('imgpc00001')).toEqual({ mime: 'image/png', b64: 'UE5H' })
+  })
+
+  it('repairs a picture missing on either side for a note both sides already agree on', async () => {
+    const note = mk('shared', 30, { content: '![a](mv-image:imgaaaaa01) ![b](mv-image:imgbbbbb02)' })
+    const phone = device([note], { imgaaaaa01: { mime: 'image/png', b64: 'QQ==' } })
+    const pc = device([note], { imgbbbbb02: { mime: 'image/png', b64: 'Qg==' } })
+
+    expect(await syncWithPeer(phone, link(pc))).toEqual({ pushed: 0, pulled: 0, skipped: 0 })
+    expect(pc.blobs.get('imgaaaaa01')).toEqual({ mime: 'image/png', b64: 'QQ==' })
+    expect(phone.blobs.get('imgbbbbb02')).toEqual({ mime: 'image/png', b64: 'Qg==' })
+  })
+
+  it('sends a picture used by two notes only once', async () => {
+    const pc = device()
+    const calls: string[] = []
+    const counting: Transport = {
+      call: async (msg) => {
+        calls.push(msg.op)
+        return handleRpc(pc, JSON.parse(JSON.stringify(msg)))
+      },
+    }
+    const phone = device(
+      [mk('one', 10, { content: '![x](mv-image:imgshared1)' }), mk('two', 11, { content: '![x](mv-image:imgshared1)' })],
+      { imgshared1: { mime: 'image/png', b64: 'WA==' } },
+    )
+
+    await syncWithPeer(phone, counting)
+
+    expect(calls.filter((op) => op === 'putBlob')).toHaveLength(1)
+  })
+
   it('rejects malformed items sent by a peer instead of storing them', async () => {
     const pc = device()
     const bad = { ...mk('x', 1), id: '../../evil' }

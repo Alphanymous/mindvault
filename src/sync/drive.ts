@@ -1,8 +1,9 @@
+import { blobRefs } from '../core/images'
 import type { BlobRecord, Item } from '../core/types'
 import { blobsDb } from '../data/db'
 import { getState, replaceItemsFromSync, saveSettings } from '../data/store'
 import { getAccessToken, signOut } from './google'
-import { isValidItem } from './pairing'
+import { isValidId, isValidItem } from './pairing'
 import { newestRemote, planSync } from './plan'
 
 const API = 'https://www.googleapis.com/drive/v3'
@@ -105,14 +106,29 @@ async function runSync(interactive: boolean): Promise<SyncReport> {
     // Drive content is outside this device's control: check it like data from a paired device.
     if (!isValidItem(item) || item.id !== id) continue
     pulled.push(item)
-    const bf = item.blobId ? byName.get(blobName(item.blobId)) : undefined
-    if (bf && item.blobId && !(await blobsDb.get(item.blobId))) {
-      const data = await (await call(token, `${API}/files/${bf.id}?alt=media`)).blob()
-      const rec: BlobRecord = { id: item.blobId, mime: bf.appProperties?.mime ?? data.type, data, updatedAt: item.updatedAt }
-      await blobsDb.put(rec)
+    // Files travel with their item: the attached original and every picture in the text (core/images).
+    for (const ref of blobRefs(item).filter(isValidId)) {
+      const bf = byName.get(blobName(ref))
+      if (bf && !(await blobsDb.get(ref))) {
+        const data = await (await call(token, `${API}/files/${bf.id}?alt=media`)).blob()
+        const rec: BlobRecord = { id: ref, mime: bf.appProperties?.mime ?? data.type, data, updatedAt: item.updatedAt }
+        await blobsDb.put(rec)
+      }
     }
   }
   await replaceItemsFromSync(pulled)
+
+  // A file is uploaded once, under its own id; a picture shown by two notes is uploaded once too.
+  const uploaded = new Set<string>()
+  const uploadMissingBlobs = async (item: Item) => {
+    for (const ref of blobRefs(item)) {
+      if (uploaded.has(ref) || byName.has(blobName(ref))) continue
+      const rec = await blobsDb.get(ref)
+      if (!rec) continue
+      await upload(token, undefined, blobName(ref), rec.data, { updatedAt: String(item.updatedAt), mime: rec.mime })
+      uploaded.add(ref)
+    }
+  }
 
   // push
   for (const id of plan.push) {
@@ -120,10 +136,7 @@ async function runSync(interactive: boolean): Promise<SyncReport> {
     const existing = remoteItems.get(id)?.file
     const json = new Blob([JSON.stringify(item)], { type: 'application/json' })
     await upload(token, existing?.id, itemName(id), json, { updatedAt: String(item.updatedAt) })
-    if (item.blobId && !byName.has(blobName(item.blobId))) {
-      const rec = await blobsDb.get(item.blobId)
-      if (rec) await upload(token, undefined, blobName(item.blobId), rec.data, { updatedAt: String(item.updatedAt), mime: rec.mime })
-    }
+    await uploadMissingBlobs(item)
     if (item.deleted) {
       const bf = byName.get(blobName(id))
       if (bf) await call(token, `${API}/files/${bf.id}`, { method: 'DELETE' })
@@ -131,9 +144,7 @@ async function runSync(interactive: boolean): Promise<SyncReport> {
   }
   // Blobs that exist locally for unchanged items but are missing remotely (e.g. first sync after an interrupted one).
   for (const item of local) {
-    if (item.deleted || !item.blobId || plan.push.includes(item.id) || byName.has(blobName(item.blobId))) continue
-    const rec = await blobsDb.get(item.blobId)
-    if (rec) await upload(token, undefined, blobName(item.blobId), rec.data, { updatedAt: String(item.updatedAt), mime: rec.mime })
+    if (!plan.push.includes(item.id)) await uploadMissingBlobs(item)
   }
   // Older duplicate copies (from syncs that overlapped in earlier versions) are removed so they never win again.
   for (const entry of remoteItems.values()) {

@@ -150,6 +150,13 @@ const ICONS: Record<string, ReactNode> = {
     </>
   ),
   shield: P('M12 3l7.5 3v5.5c0 4.6-3.2 8.3-7.5 9.5-4.3-1.2-7.5-4.9-7.5-9.5V6z'),
+  image: (
+    <>
+      {P('M5 4h14a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z')}
+      {C(9, 9, 1.6)}
+      {P('M20 15.5l-4.5-4.5L6 20')}
+    </>
+  ),
 }
 
 export type IconName = keyof typeof ICONS

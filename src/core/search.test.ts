@@ -26,6 +26,12 @@ describe('search', () => {
     expect(search(items, 'vts').map((h) => h.item.title)).toEqual(['Vault tips'])
     expect(fuzzy('vault tips', 'vts')).toBe(true)
   })
+  it('finds a picture by its description, not by its internal address', () => {
+    const notes = [mk('Trip', 'Day one ![Whiteboard sketch](mv-image:abcdef0123)')]
+    expect(search(notes, 'whiteboard').map((h) => h.item.title)).toEqual(['Trip'])
+    expect(search(notes, 'image')).toEqual([])
+  })
+
   it('returns nothing for empty query', () => {
     expect(search(items, '  ')).toEqual([])
   })

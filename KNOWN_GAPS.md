@@ -35,7 +35,7 @@
 - Classification is keyword/rule based: broad topic dictionary in English, weak on other languages, and link-only clips classify from the URL text. The optional LLM refinement is implemented and tested with a fake endpoint only.
 - Sync is last-writer-wins per item: simultaneous edits of the same note on two devices keep only the newer one. Blobs (PDFs) are uploaded once and never updated.
 - No conflict UI, no version history, no encryption at rest or in Drive (appDataFolder is private to the app, not end-to-end encrypted).
-- No image attachments inside notes, no canvas/whiteboard, no plugin system, no folder rename/move UI beyond editing the folder field per item.
+- No canvas/whiteboard, no plugin system, no folder rename/move UI beyond editing the folder field per item.
 - The Windows build is unsigned (SmartScreen warning) and not auto-updating.
 - No automated UI/e2e tests; UI was checked manually in the browser preview.
 
@@ -69,3 +69,10 @@
 - **Verified** (headless Chromium via `scripts/graph-shots.mjs`, dev server, seeded vaults of 50 and 2000 notes): Cloud and Atlas views at 1400x900 and 390x844 in dark and light themes, with 0 label overlaps, 0 labels under a panel and 0 labels off the canvas in every combination; the Cloud / Atlas switch, Atlas remembered after a reload, `#/graph?focus=<id>` opening Cloud without changing the stored choice, and Esc in Atlas going back to the ring. Unit tests cover layout, labels, Atlas scene and selection hand-off.
 - **Settle time, measured**: 50 notes settle in 150-300 ms. 2000 notes (2009 nodes with folders/tags) settle in about 3.7-4.3 s at 390x844 and about 6.8-6.9 s at 1400x900, so the < 3 s goal at phone size is **not met on this machine**. Chromium here renders canvas in software; JS per frame was about 10 ms (layout slice plus drawing) over about 126 frames at 30 fps. Layout stays on the main thread (not moved to a worker). **Verify on a real phone**, where drawing is hardware-accelerated and frames are cheaper.
 - **Not verified**: a real phone (touch pinch/pan feel, battery, frame rate at 2000 notes) and the Windows app. Vaults above ~3500 notes were not measured.
+
+## Pictures inside notes
+
+- Paste, drop or pick (toolbar "Add picture") pictures into a note while editing. Each is stored with the vault's other files under its own id and written into the text as `![description](mv-image:<id>)`, so the note stays plain Markdown. Pictures sync with their note (phone pairing, sync folder, Google Drive) and are freed when the last note showing them is deleted.
+- **Verified in Chromium against the dev server** (1280 px and 375 px): paste, drop, the picker refusing a PDF, rendering after a reload, a picture not yet on the device showing a dashed placeholder, and a clipboard holding text plus a picture (spreadsheets) pasting the text. Unit tests cover the Markdown format, sync in both directions and repair, freeing on delete, size and type limits, and search by description.
+- **Not verified**: Google Drive with real pictures (Drive sync is untested against real Google, see above), pasting from a real phone keyboard or gallery, and HEIC photos (refused with a message: Chromium can't show them).
+- Removing a picture from the text keeps its file, so undo can bring it back; such leftovers are not cleaned up yet. Pictures are stored as picked (up to 25 MB), not resized.

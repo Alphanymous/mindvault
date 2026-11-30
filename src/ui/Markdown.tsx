@@ -4,7 +4,9 @@ import DOMPurify from 'dompurify'
 import { parseFrontmatter } from '../core/markdown'
 import { useAppState } from '../data/store'
 import { createItem } from '../data/store'
+import { IMAGE_SCHEME, isImageId } from '../core/images'
 import { enhanceProse, handleCodeCopy } from './proseEnhance'
+import { loadPictures } from './pictures'
 import { go } from './router'
 
 const marked = new Marked({ gfm: true, breaks: true })
@@ -17,8 +19,18 @@ DOMPurify.addHook('afterSanitizeAttributes', (node) => {
     node.setAttribute('type', 'checkbox')
     node.setAttribute('disabled', '')
   }
+  // A picture stored in the vault: keep its id for loadPictures and drop the src, which the browser can't load.
+  if (node.tagName === 'IMG') {
+    const src = node.getAttribute('src') ?? ''
+    if (src.toLowerCase().startsWith(IMAGE_SCHEME)) {
+      node.removeAttribute('src')
+      const id = src.slice(IMAGE_SCHEME.length)
+      if (isImageId(id)) node.setAttribute('data-mv-image', id)
+    }
+  }
   if (node.tagName === 'A') {
     const href = node.getAttribute('href') ?? ''
+    if (href.toLowerCase().startsWith(IMAGE_SCHEME)) node.removeAttribute('href')
     if (/^https?:/i.test(href)) {
       node.setAttribute('target', '_blank')
       node.setAttribute('rel', 'noopener noreferrer')
@@ -51,7 +63,7 @@ export function renderMarkdown(src: string, resolve: (t: string) => string | nul
     ADD_ATTR: ['target'],
     // The strict regex below is checked against every attribute DOMPurify doesn't know is URL-free, so name the plain ones.
     ADD_URI_SAFE_ATTR: PLAIN_ATTRS,
-    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|wikilink|tel):|#)/i,
+    ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|wikilink|tel|mv-image):|#)/i,
   })
 }
 
@@ -91,6 +103,7 @@ export function Markdown({ source }: { source: string }) {
           if ((a.getAttribute('href') ?? '').includes('?missing')) a.classList.add('missing')
         })
         enhanceProse(el)
+        loadPictures(el)
       }}
     />
   )

@@ -1,5 +1,6 @@
 import type { Item } from './types'
 import { excerpt, words } from './markdown'
+import { withoutImageLinks } from './images'
 
 export interface SearchHit {
   item: Item
@@ -19,7 +20,7 @@ export function search(items: Item[], query: string, limit = 30): SearchHit[] {
   for (const item of items) {
     if (item.deleted) continue
     const title = item.title.toLowerCase()
-    const body = item.content.toLowerCase()
+    const body = withoutImageLinks(item.content).toLowerCase()
     const tags = item.tags.join(' ')
     const folder = item.folder.toLowerCase()
     let score = 0
@@ -77,10 +78,11 @@ export function fuzzy(hay: string, needle: string): boolean {
 }
 
 function snippetFor(item: Item, term: string): string {
-  const lower = item.content.toLowerCase()
+  const text = withoutImageLinks(item.content)
+  const lower = text.toLowerCase()
   const idx = lower.indexOf(term)
-  if (idx < 0) return excerpt(item.content, 120)
+  if (idx < 0) return excerpt(text, 120)
   const start = Math.max(0, idx - 40)
-  const slice = item.content.slice(start, idx + 100)
+  const slice = text.slice(start, idx + 100)
   return (start > 0 ? '…' : '') + excerpt(slice, 140)
 }

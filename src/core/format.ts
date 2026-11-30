@@ -162,3 +162,17 @@ export function applyFormat(value: string, start: number, end: number, kind: For
   const [open, close] = WRAP[kind]
   return toggleWrap(value, start, end, open, close)
 }
+
+/**
+ * Put a block (a picture, for example) in its own paragraph in place of the selection, adding only the blank lines
+ * that are missing around it. The cursor lands after it, on a fresh line when the block ends the note.
+ */
+export function insertBlock(value: string, from: number, to: number, block: string): Edit {
+  const before = value.slice(0, from)
+  const after = value.slice(to)
+  const lead = before === '' || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n'
+  const trail = after === '' ? '\n' : after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n'
+  const text = lead + block + trail
+  const pos = from + text.length
+  return { value: before + text + after, start: pos, end: pos }
+}

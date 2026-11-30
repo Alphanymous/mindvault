@@ -2,6 +2,7 @@
  * Device-to-device sync over a tiny JSON RPC. The desktop app hosts it, any other Mindvault instance calls it.
  * Both sides are described by `LocalSide`, so the protocol is unit-testable without a browser or network.
  */
+import { blobRefs } from '../core/images'
 import type { Item } from '../core/types'
 import { isValidId, isValidItem } from './pairing'
 import { planSync } from './plan'
@@ -101,6 +102,21 @@ export async function syncWithPeer(side: LocalSide, peer: Transport): Promise<Pe
   const plan = planSync(localMap, remote)
   let skipped = 0
 
+  // Files travel with their item: the attached original and every picture in the text (core/images).
+  const fetchBlob = async (id: string): Promise<boolean> => {
+    const b = await peer.call({ op: 'getBlob', id })
+    if (!b.ok || typeof b.b64 !== 'string' || typeof b.mime !== 'string') return false
+    await side.writeBlob(id, { mime: b.mime, b64: b.b64 })
+    return true
+  }
+  const sendBlob = async (id: string): Promise<boolean> => {
+    const blob = await side.readBlob(id)
+    if (!blob || blob.b64.length > MAX_BLOB_B64) return false
+    if (!(await peer.call({ op: 'putBlob', id, ...blob })).ok) return false
+    remoteBlobs.add(id) // a picture shown by two notes is sent once
+    return true
+  }
+
   const pulled: Item[] = []
   for (const id of plan.pull) {
     const res = await peer.call({ op: 'getItem', id })
@@ -109,10 +125,8 @@ export async function syncWithPeer(side: LocalSide, peer: Transport): Promise<Pe
       continue
     }
     const item = res.item
-    if (item.blobId && !item.deleted && remoteBlobs.has(item.blobId) && !(await side.hasBlob(item.blobId))) {
-      const b = await peer.call({ op: 'getBlob', id: item.blobId })
-      if (b.ok && typeof b.b64 === 'string' && typeof b.mime === 'string') await side.writeBlob(item.blobId, { mime: b.mime, b64: b.b64 })
-      else skipped++
+    for (const ref of blobRefs(item).filter(isValidId)) {
+      if (remoteBlobs.has(ref) && !(await side.hasBlob(ref)) && !(await fetchBlob(ref))) skipped++
     }
     pulled.push(item)
   }
@@ -121,21 +135,15 @@ export async function syncWithPeer(side: LocalSide, peer: Transport): Promise<Pe
   let pushed = 0
   for (const id of plan.push) {
     const item = localMap.get(id)!
-    if (item.blobId && !item.deleted && !remoteBlobs.has(item.blobId)) {
-      const blob = await side.readBlob(item.blobId)
-      if (blob && blob.b64.length <= MAX_BLOB_B64) {
-        const r = await peer.call({ op: 'putBlob', id: item.blobId, ...blob })
-        if (!r.ok) skipped++
-      } else {
-        skipped++
-      }
+    for (const ref of blobRefs(item)) {
+      if (!remoteBlobs.has(ref) && !(await sendBlob(ref))) skipped++
     }
     const res = await peer.call({ op: 'putItem', item })
     if (res.ok) pushed++
     else skipped++
   }
 
-  skipped += await repairBlobs(side, peer, local, remote, remoteBlobs, new Set([...plan.pull, ...plan.push]))
+  skipped += await repairBlobs(side, local, remote, remoteBlobs, new Set([...plan.pull, ...plan.push]), fetchBlob, sendBlob)
   return { pushed, pulled: pulled.length, skipped }
 }
 
@@ -146,26 +154,25 @@ export async function syncWithPeer(side: LocalSide, peer: Transport): Promise<Pe
  */
 async function repairBlobs(
   side: LocalSide,
-  peer: Transport,
   local: Item[],
   remote: Map<string, unknown>,
   remoteBlobs: Set<string>,
   alreadyHandled: Set<string>,
+  fetchBlob: (id: string) => Promise<boolean>,
+  sendBlob: (id: string) => Promise<boolean>,
 ): Promise<number> {
   const localBlobs = new Set(await side.blobIds())
   let failed = 0
   for (const item of local) {
-    if (alreadyHandled.has(item.id) || item.deleted || !item.blobId || !remote.has(item.id)) continue
-    const here = localBlobs.has(item.blobId)
-    const there = remoteBlobs.has(item.blobId)
-    if (here && !there) {
-      const blob = await side.readBlob(item.blobId)
-      if (!blob || blob.b64.length > MAX_BLOB_B64) failed++
-      else if (!(await peer.call({ op: 'putBlob', id: item.blobId, ...blob })).ok) failed++
-    } else if (!here && there) {
-      const b = await peer.call({ op: 'getBlob', id: item.blobId })
-      if (b.ok && typeof b.b64 === 'string' && typeof b.mime === 'string') await side.writeBlob(item.blobId, { mime: b.mime, b64: b.b64 })
-      else failed++
+    if (alreadyHandled.has(item.id) || !remote.has(item.id)) continue
+    for (const ref of blobRefs(item)) {
+      const here = localBlobs.has(ref)
+      const there = remoteBlobs.has(ref)
+      if (here && !there && !(await sendBlob(ref))) failed++
+      else if (!here && there) {
+        if (await fetchBlob(ref)) localBlobs.add(ref)
+        else failed++
+      }
     }
   }
   return failed

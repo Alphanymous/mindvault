@@ -103,7 +103,8 @@ export function App() {
       }
     }
     const onDrop = async (e: DragEvent) => {
-      if (!e.dataTransfer?.files.length) return
+      // Already taken by the note editor (pictures) or the Capture box: saving it here too would make a copy.
+      if (e.defaultPrevented || !e.dataTransfer?.files.length) return
       e.preventDefault()
       const files = Array.from(e.dataTransfer.files)
       for (const f of files) await captureFile(f)

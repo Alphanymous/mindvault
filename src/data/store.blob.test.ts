@@ -1,15 +1,18 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { BlobRecord } from '../core/types'
 
-const { putBlob } = vi.hoisted(() => ({ putBlob: vi.fn<(rec: BlobRecord) => Promise<void>>() }))
+const { putBlob, deleteBlob } = vi.hoisted(() => ({
+  putBlob: vi.fn<(rec: BlobRecord) => Promise<void>>(),
+  deleteBlob: vi.fn<(id: string) => Promise<void>>(),
+}))
 
 vi.mock('./db', () => ({
-  blobsDb: { put: putBlob, get: vi.fn(), delete: vi.fn(), keys: vi.fn() },
-  itemsDb: { put: vi.fn(), all: vi.fn(), get: vi.fn() },
+  blobsDb: { put: putBlob, get: vi.fn(), delete: deleteBlob, ids: vi.fn() },
+  itemsDb: { put: vi.fn(), putMany: vi.fn(), all: vi.fn(), get: vi.fn() },
   metaDb: { get: vi.fn(), set: vi.fn() },
 }))
 
-const { createItem } = await import('./store')
+const { createItem, deleteItem, saveImage } = await import('./store')
 
 describe('createItem with an attached file', () => {
   it('stores an in-memory copy of the bytes, not the picked File (IndexedDB cannot write a changed File)', async () => {
@@ -31,5 +34,43 @@ describe('createItem with an attached file', () => {
 
     await expect(createItem({ title: 'Photo', content: '', blob: gone })).rejects.toThrow('Could not read photo.jpg')
     expect(putBlob).not.toHaveBeenCalled()
+  })
+})
+
+describe('saveImage', () => {
+  it('stores an in-memory copy of a picture and returns its id', async () => {
+    putBlob.mockClear()
+    const picked = new File([new Uint8Array([137, 80, 78, 71])], 'board.png', { type: 'image/png' })
+
+    const id = await saveImage(picked)
+
+    const rec = putBlob.mock.calls[0][0]
+    expect(rec.id).toBe(id)
+    expect(id).toMatch(/^[0-9a-f]{16}$/)
+    expect(rec.mime).toBe('image/png')
+    expect(rec.data).not.toBeInstanceOf(File)
+    expect([...new Uint8Array(await rec.data.arrayBuffer())]).toEqual([137, 80, 78, 71])
+  })
+
+  it('refuses a file that is not a picture', async () => {
+    await expect(saveImage(new File(['%PDF'], 'doc.pdf', { type: 'application/pdf' }))).rejects.toThrow('doc.pdf is not a picture.')
+  })
+
+  it('refuses a picture too large to sync', async () => {
+    const huge = new File(['x'], 'huge.png', { type: 'image/png' })
+    Object.defineProperty(huge, 'size', { value: 40 * 1024 * 1024 })
+    await expect(saveImage(huge)).rejects.toThrow('huge.png is too large (40 MB). Pictures can be up to 25 MB.')
+  })
+})
+
+describe('deleteItem with pictures', () => {
+  it('frees the pictures only that note used, and keeps one another note still shows', async () => {
+    const a = await createItem({ title: 'A', content: '![x](mv-image:imgonlya01) ![y](mv-image:imgshared2)', organized: true, type: 'note' })
+    await createItem({ title: 'B', content: '![y](mv-image:imgshared2)', organized: true, type: 'note' })
+    deleteBlob.mockClear()
+
+    await deleteItem(a.id)
+
+    expect(deleteBlob.mock.calls.map((c) => c[0])).toEqual(['imgonlya01'])
   })
 })

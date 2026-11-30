@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { applyFormat, diffEdit, type Edit, type FormatKind } from '../../core/format'
-import { useAppState } from '../../data/store'
+import { applyFormat, diffEdit, insertBlock, type Edit, type FormatKind } from '../../core/format'
+import { imageMarkdown } from '../../core/images'
+import { logError } from '../../data/errorLog'
+import { saveImage, useAppState } from '../../data/store'
 import { Icon } from '../Icon'
+import { toast } from '../toast'
 import { TYPE_META } from '../util'
 
 const TOOLS: { kind: FormatKind; icon: string; label: string }[] = [
@@ -86,6 +89,34 @@ export function Editor({ value, onChange, selfId }: { value: string; onChange(v:
     return () => el.removeEventListener('beforeinput', onBeforeInput)
   })
 
+  // Pictures being stored right now; pastes and drops during a save go through too.
+  const [adding, setAdding] = useState(0)
+  const pictureInput = useRef<HTMLInputElement>(null)
+
+  /** Store pictures (pasted, dropped or picked) and put them in the note where the cursor is, one paragraph each. */
+  const addPictures = async (files: File[]) => {
+    const el = ref.current
+    if (!el || !files.length) return
+    setAdding((n) => n + 1)
+    const blocks: string[] = []
+    try {
+      for (const file of files) {
+        try {
+          blocks.push(imageMarkdown(await saveImage(file), file.name))
+        } catch (e) {
+          logError('picture', e, file.name)
+          toast(e instanceof Error ? e.message : `Could not add ${file.name}.`, 'error')
+        }
+      }
+    } finally {
+      setAdding((n) => n - 1)
+    }
+    // Read the cursor after saving: typing may have moved it while the pictures were stored.
+    if (blocks.length) commitEdit(el, insertBlock(el.value, el.selectionStart, el.selectionEnd, blocks.join('\n\n')), onChange, () => detect(el))
+  }
+
+  const imageFiles = (list: FileList | null | undefined) => [...(list ?? [])].filter((f) => f.type.startsWith('image/'))
+
   const format = (kind: FormatKind) => {
     const el = ref.current
     if (!el) return
@@ -100,6 +131,21 @@ export function Editor({ value, onChange, selfId }: { value: string; onChange(v:
             <Icon name={t.icon} size={17} />
           </button>
         ))}
+        <button type="button" className="md-tool" onMouseDown={(e) => e.preventDefault()} onClick={() => pictureInput.current?.click()} disabled={adding > 0} aria-label={adding ? 'Adding picture' : 'Add picture'} title="Add picture (or paste / drop one)">
+          <Icon name={adding ? 'spin' : 'image'} size={17} />
+        </button>
+        <input
+          ref={pictureInput}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => {
+            const picked = [...(e.target.files ?? [])]
+            e.target.value = ''
+            void addPictures(picked)
+          }}
+        />
         <span className="spacer" />
         <span className="md-hint">Markdown</span>
       </div>
@@ -115,6 +161,24 @@ export function Editor({ value, onChange, selfId }: { value: string; onChange(v:
           detect(e.target)
         }}
         onClick={(e) => detect(e.currentTarget)}
+        onPaste={(e) => {
+          // Text wins: spreadsheets and some apps put a picture of the copied text on the clipboard too.
+          if (e.clipboardData.getData('text/plain').trim()) return
+          const pics = imageFiles(e.clipboardData.files)
+          if (!pics.length) return
+          e.preventDefault()
+          void addPictures(pics)
+        }}
+        onDragOver={(e) => {
+          if ([...e.dataTransfer.items].some((i) => i.kind === 'file')) e.preventDefault()
+        }}
+        onDrop={(e) => {
+          const pics = imageFiles(e.dataTransfer.files)
+          if (!pics.length) return
+          e.preventDefault()
+          ref.current?.focus()
+          void addPictures(pics)
+        }}
         onKeyDown={(e) => {
           const mod = e.ctrlKey || e.metaKey
           if (mod && e.key.toLowerCase() === 'b') { e.preventDefault(); format('bold'); return }

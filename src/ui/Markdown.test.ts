@@ -43,4 +43,24 @@ describe('renderMarkdown', () => {
     expect(input?.type).toBe('checkbox')
     expect(input?.disabled).toBe(true)
   })
+
+  it('keeps pictures stored in the vault, marked so they can be loaded from storage', () => {
+    const img = parse('![Whiteboard](mv-image:a1b2c3d4e5f6a7b8)').querySelector('img')
+    // no src yet: the browser would try to load the private address and log an error
+    expect(img?.hasAttribute('src')).toBe(false)
+    expect(img?.getAttribute('data-mv-image')).toBe('a1b2c3d4e5f6a7b8')
+    expect(img?.getAttribute('alt')).toBe('Whiteboard')
+  })
+
+  it('does not turn a picture address into a clickable link', () => {
+    expect(parse('[open](mv-image:a1b2c3d4e5f6a7b8)').querySelector('a')?.hasAttribute('href')).toBe(false)
+  })
+
+  it('drops a picture address that is not a valid id', () => {
+    expect(parse('![x](mv-image:../secret)').querySelector('img')?.hasAttribute('data-mv-image')).toBe(false)
+  })
+
+  it('still strips scripts and unknown schemes from image sources', () => {
+    expect(parse('![x](javascript:alert(1))').querySelector('img')?.getAttribute('src') ?? null).toBeNull()
+  })
 })
