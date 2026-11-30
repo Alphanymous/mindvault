@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { applyFormat, diffEdit, insertBlock, type Edit, type FormatKind } from '../../core/format'
-import { imageMarkdown } from '../../core/images'
+import { imageMarkdown, MAX_CAROUSEL, picturesBlock } from '../../core/images'
 import { logError } from '../../data/errorLog'
 import { saveImage, useAppState } from '../../data/store'
 import { Icon } from '../Icon'
+import { shrinkPicture } from '../shrinkPicture'
 import { toast } from '../toast'
 import { TYPE_META } from '../util'
 
@@ -42,6 +43,17 @@ function commitEdit(el: HTMLTextAreaElement, edit: Edit, onChange: (v: string) =
 }
 
 /** Markdown textarea with a formatting toolbar and [[wikilink]] autocomplete. */
+/** Store one picture, made smaller first, and return its Markdown; on failure say why and return null. */
+async function storePicture(file: File): Promise<string | null> {
+  try {
+    return imageMarkdown(await saveImage(await shrinkPicture(file)), file.name)
+  } catch (e) {
+    logError('picture', e, file.name)
+    toast(e instanceof Error ? e.message : `Could not add ${file.name}.`, 'error')
+    return null
+  }
+}
+
 export function Editor({ value, onChange, selfId }: { value: string; onChange(v: string): void; selfId: string }) {
   const { items } = useAppState()
   const ref = useRef<HTMLTextAreaElement>(null)
@@ -93,26 +105,27 @@ export function Editor({ value, onChange, selfId }: { value: string; onChange(v:
   const [adding, setAdding] = useState(0)
   const pictureInput = useRef<HTMLInputElement>(null)
 
-  /** Store pictures (pasted, dropped or picked) and put them in the note where the cursor is, one paragraph each. */
-  const addPictures = async (files: File[]) => {
+  /**
+   * Store pictures (pasted, dropped or picked), made smaller first, and put them in the note where the cursor is.
+   * Several added together become one carousel (core/images `picturesBlock`), of at most MAX_CAROUSEL pictures.
+   */
+  const addPictures = async (picked: File[]) => {
     const el = ref.current
-    if (!el || !files.length) return
+    if (!el || !picked.length) return
+    const files = picked.slice(0, MAX_CAROUSEL)
+    if (picked.length > MAX_CAROUSEL) toast(`A carousel holds up to ${MAX_CAROUSEL} pictures. The first ${MAX_CAROUSEL} were added.`, 'warn')
     setAdding((n) => n + 1)
     const blocks: string[] = []
     try {
       for (const file of files) {
-        try {
-          blocks.push(imageMarkdown(await saveImage(file), file.name))
-        } catch (e) {
-          logError('picture', e, file.name)
-          toast(e instanceof Error ? e.message : `Could not add ${file.name}.`, 'error')
-        }
+        const block = await storePicture(file)
+        if (block) blocks.push(block)
       }
     } finally {
       setAdding((n) => n - 1)
     }
     // Read the cursor after saving: typing may have moved it while the pictures were stored.
-    if (blocks.length) commitEdit(el, insertBlock(el.value, el.selectionStart, el.selectionEnd, blocks.join('\n\n')), onChange, () => detect(el))
+    if (blocks.length) commitEdit(el, insertBlock(el.value, el.selectionStart, el.selectionEnd, picturesBlock(blocks)), onChange, () => detect(el))
   }
 
   const imageFiles = (list: FileList | null | undefined) => [...(list ?? [])].filter((f) => f.type.startsWith('image/'))
@@ -131,7 +144,7 @@ export function Editor({ value, onChange, selfId }: { value: string; onChange(v:
             <Icon name={t.icon} size={17} />
           </button>
         ))}
-        <button type="button" className="md-tool" onMouseDown={(e) => e.preventDefault()} onClick={() => pictureInput.current?.click()} disabled={adding > 0} aria-label={adding ? 'Adding picture' : 'Add picture'} title="Add picture (or paste / drop one)">
+        <button type="button" className="md-tool" onMouseDown={(e) => e.preventDefault()} onClick={() => pictureInput.current?.click()} disabled={adding > 0} aria-label={adding ? 'Adding picture' : 'Add picture'} title={`Add pictures: pick several (up to ${MAX_CAROUSEL}) for a carousel, or paste / drop`}>
           <Icon name={adding ? 'spin' : 'image'} size={17} />
         </button>
         <input

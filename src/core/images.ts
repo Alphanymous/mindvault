@@ -36,3 +36,30 @@ export function blobRefs(item: { blobId?: string; content: string; deleted?: boo
 export function withoutImageLinks(markdown: string): string {
   return markdown.replace(IMAGE_LINK_RE, '$1')
 }
+
+/** Most pictures one carousel shows; a bigger batch is cut to this many when added. */
+export const MAX_CAROUSEL = 15
+
+/**
+ * Text for a batch of pictures added together. One stays a single picture; several go on consecutive lines (one
+ * paragraph), which read mode shows as a swipeable carousel and other Markdown apps as pictures one under another.
+ */
+export function picturesBlock(pictures: string[]): string {
+  return pictures.join('\n')
+}
+
+/** The size a picture is drawn at so its longest side is at most `max`, keeping its shape. Never enlarges. */
+export function fitWithin(width: number, height: number, max: number): { width: number; height: number } {
+  const scale = Math.min(1, max / Math.max(width, height))
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
+}
+
+/**
+ * The kind a picture is re-encoded as to make it smaller: photos as JPEG, pictures that may be transparent as WebP
+ * (which keeps transparency). Animations, drawings (SVG) and kinds a browser may not decode are kept as they are.
+ */
+export function shrinkTarget(mime: string): 'image/jpeg' | 'image/webp' | null {
+  if (/^image\/(jpe?g|pjpeg)$/i.test(mime)) return 'image/jpeg'
+  if (/^image\/(png|webp|avif|bmp)$/i.test(mime)) return 'image/webp'
+  return null
+}

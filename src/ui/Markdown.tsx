@@ -6,6 +6,7 @@ import { useAppState } from '../data/store'
 import { createItem } from '../data/store'
 import { IMAGE_SCHEME, isImageId } from '../core/images'
 import { enhanceProse, handleCodeCopy } from './proseEnhance'
+import { buildCarousels } from './carousel'
 import { loadPictures } from './pictures'
 import { go } from './router'
 
@@ -103,6 +104,7 @@ export function Markdown({ source }: { source: string }) {
           if ((a.getAttribute('href') ?? '').includes('?missing')) a.classList.add('missing')
         })
         enhanceProse(el)
+        buildCarousels(el)
         loadPictures(el)
       }}
     />

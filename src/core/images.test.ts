@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blobRefs, imageIds, imageMarkdown, withoutImageLinks } from './images'
+import { blobRefs, fitWithin, imageIds, imageMarkdown, picturesBlock, shrinkTarget, withoutImageLinks } from './images'
 
 describe('imageMarkdown', () => {
   it('writes a Markdown image pointing at the stored picture', () => {
@@ -41,5 +41,48 @@ describe('blobRefs', () => {
 describe('withoutImageLinks', () => {
   it('keeps the description but drops the internal address, so searching "image" does not match every picture', () => {
     expect(withoutImageLinks('Before ![Whiteboard](mv-image:ffffffff66) after')).toBe('Before Whiteboard after')
+  })
+})
+
+describe('picturesBlock', () => {
+  it('keeps one picture as it is', () => {
+    expect(picturesBlock(['![a](mv-image:aaaaaaaa11)'])).toBe('![a](mv-image:aaaaaaaa11)')
+  })
+
+  it('puts several pictures on consecutive lines, one paragraph, so read mode shows them as a carousel', () => {
+    expect(picturesBlock(['![a](mv-image:aaaaaaaa11)', '![b](mv-image:bbbbbbbb22)'])).toBe('![a](mv-image:aaaaaaaa11)\n![b](mv-image:bbbbbbbb22)')
+  })
+})
+
+describe('fitWithin', () => {
+  it('scales the longest side down to the limit and keeps the shape', () => {
+    expect(fitWithin(4000, 3000, 1600)).toEqual({ width: 1600, height: 1200 })
+    expect(fitWithin(3000, 4000, 1600)).toEqual({ width: 1200, height: 1600 })
+  })
+
+  it('never enlarges a small picture', () => {
+    expect(fitWithin(800, 600, 1600)).toEqual({ width: 800, height: 600 })
+  })
+
+  it('never returns a zero side for a very thin picture', () => {
+    expect(fitWithin(10000, 2, 1600)).toEqual({ width: 1600, height: 1 })
+  })
+})
+
+describe('shrinkTarget', () => {
+  it('re-encodes photos as JPEG', () => {
+    expect(shrinkTarget('image/jpeg')).toBe('image/jpeg')
+  })
+
+  it('re-encodes pictures that may be transparent as WebP, which keeps transparency', () => {
+    expect(shrinkTarget('image/png')).toBe('image/webp')
+    expect(shrinkTarget('image/webp')).toBe('image/webp')
+  })
+
+  it('leaves animations, drawings and unknown kinds alone', () => {
+    expect(shrinkTarget('image/gif')).toBeNull()
+    expect(shrinkTarget('image/svg+xml')).toBeNull()
+    expect(shrinkTarget('image/heic')).toBeNull()
+    expect(shrinkTarget('')).toBeNull()
   })
 })
