@@ -73,6 +73,10 @@ interface Props {
 
 const RIPPLE_MS = 1100
 const TAP_MS = 380
+/** Layout steps per frame after the first unfold (a drag reheats it): steady motion you can follow. */
+const LIVE_TICKS = 2
+/** How much a drag stirs the layout: neighbours follow, and a dropped note eases back instead of leaping. */
+const DRAG_HEAT = 0.1
 const SIGNALS = 24
 /** Floating panels a label must never sit under, looked up in the page around the canvas. */
 const PANELS = '.graph-search-wrap, .atlas, .graph-settings, .graph-panel, .graph-card, .graph-zoom, .graph-options-btn, .galaxy-cta'
@@ -464,10 +468,16 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       }
 
       if (!sc.layout.settled) {
-        // While the cloud unfolds the layout gets most of each frame; more when drawing is slow (big vaults, phones).
-        const stop = performance.now() + (isCompact() ? 6 : drawMs > 16 ? 14 : 9)
-        do sc.layout.tick()
-        while (!sc.layout.settled && performance.now() < stop)
+        if (sc.settledReported) {
+          // Once unfolded (a drag reheats it), the layout runs at a steady pace, so the cloud moves as you watch:
+          // a time budget here would re-settle it every frame, yanking the rest about and snapping a dropped note.
+          for (let i = 0; i < LIVE_TICKS && sc.layout.tick(); i++);
+        } else {
+          // While the cloud unfolds the layout gets most of each frame; more when drawing is slow (big vaults, phones).
+          const stop = performance.now() + (isCompact() ? 6 : drawMs > 16 ? 14 : 9)
+          do sc.layout.tick()
+          while (!sc.layout.settled && performance.now() < stop)
+        }
         busy = dirty = true
       }
       if (sc.layout.settled && !sc.settledReported) {
@@ -798,7 +808,8 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
 
     // ---- pointer input: click selects, double-click opens, drag moves a node or pans, wheel and pinch zoom ----
     const pointers = new Map<number, { x: number; y: number }>()
-    let drag: { node: number; start: { x: number; y: number }; view: View; moved: boolean } | null = null
+    // `grab`: from the pointer to the dragged node's centre, so the node keeps the spot it was grabbed by.
+    let drag: { node: number; start: { x: number; y: number }; grab: { x: number; y: number }; view: View; moved: boolean } | null = null
     let pinch: { distance: number; scale: number } | null = null
     let lastTap = 0
     let lastTapNode = -2
@@ -813,16 +824,38 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     }
 
     // Atlas input: click an orb to fly in, a fanned note to select it (twice to open), empty space to go back.
-    let adrag: { start: { x: number; y: number }; last: { x: number; y: number }; moved: boolean } | null = null
+    // One finger (or the mouse) pans; two fingers pinch-zoom around their midpoint and pan with it.
+    let adrag: { id: number; start: { x: number; y: number }; last: { x: number; y: number }; moved: boolean } | null = null
+    let apinch: { distance: number; mid: { x: number; y: number } } | null = null
     let aTap = { t: 0, id: '' }
+    const fingers = () => {
+      const [a, b] = [...pointers.values()]
+      return { distance: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }
+    }
     const atlasDown = (e: PointerEvent, atlas: AtlasScene) => {
       void atlas
       const p = local(e)
+      pointers.set(e.pointerId, p)
       canvas.setPointerCapture?.(e.pointerId)
-      adrag = { start: p, last: p, moved: false }
+      if (pointers.size === 2 && !isCompact()) {
+        apinch = fingers()
+        adrag = null
+        return
+      }
+      if (pointers.size === 1) adrag = { id: e.pointerId, start: p, last: p, moved: false }
+    }
+    const atlasPinch = (atlas: AtlasScene) => {
+      const now = fingers()
+      if (apinch!.distance > 0 && now.distance > 0) atlas.zoomAt(now.distance / apinch!.distance, now.mid.x, now.mid.y)
+      atlas.panBy(now.mid.x - apinch!.mid.x, now.mid.y - apinch!.mid.y)
+      apinch = now
+      kick()
     }
     const atlasMove = (e: PointerEvent, atlas: AtlasScene) => {
       const p = local(e)
+      if (pointers.has(e.pointerId)) pointers.set(e.pointerId, p)
+      if (apinch && pointers.size === 2) return atlasPinch(atlas)
+      if (adrag && adrag.id !== e.pointerId) return
       if (!adrag) {
         const over = atlas.pick(p.x, p.y)
         if (atlas.setHover(over)) {
@@ -838,6 +871,15 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       kick()
     }
     const atlasUp = (e: PointerEvent, atlas: AtlasScene) => {
+      pointers.delete(e.pointerId)
+      if (apinch) {
+        // The finger left on the glass carries on panning from where it is; lifting it is not a tap.
+        apinch = null
+        const [id, p] = [...pointers.entries()][0] ?? []
+        adrag = id === undefined ? null : { id, start: p!, last: p!, moved: true }
+        return
+      }
+      if (adrag && adrag.id !== e.pointerId) return
       const d = adrag
       adrag = null
       if (!d || d.moved || e.type === 'pointercancel') return
@@ -880,7 +922,8 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         return
       }
       const node = e.button === 0 || e.pointerType === 'touch' ? hit(p, e.pointerType === 'touch') : -1
-      drag = { node, start: p, view: { ...sc.view }, moved: false }
+      const grab = node >= 0 ? { x: sc.placed.sx[node] - p.x, y: sc.placed.sy[node] - p.y } : { x: 0, y: 0 }
+      drag = { node, start: p, grab, view: { ...sc.view }, moved: false }
       if (node >= 0 && !isCompact()) sc.layout.nodes[node].pinned = true
     }
 
@@ -911,10 +954,10 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       sc.flight = null
       if (drag.node >= 0) {
         const n = sc.layout.nodes[drag.node]
-        const at = unplace(p.x, p.y, sc.looks[drag.node], sc.placed.f[drag.node] || 1, sc.stats, sc.view, sc.angle)
+        const at = unplace(p.x + drag.grab.x, p.y + drag.grab.y, sc.looks[drag.node], sc.placed.f[drag.node] || 1, sc.stats, sc.view, sc.angle)
         n.x = at.x
         n.y = at.y
-        sc.layout.reheat(0.3)
+        sc.layout.reheat(DRAG_HEAT)
       } else {
         sc.view = { ...drag.view, x: drag.view.x + p.x - drag.start.x, y: drag.view.y + p.y - drag.start.y }
         canvas.style.cursor = 'grabbing'

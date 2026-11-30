@@ -145,6 +145,44 @@ describe('GraphCanvas (cloud)', () => {
     act(() => root.unmount())
   })
 
+  it('dragging a note keeps it under the pointer, nudges the rest gently, and lets go softly', () => {
+    reduced = true // no sway or drift: screen positions move only with the drag and the layout
+    const { root, host } = mount(vault(50))
+    act(() => flush(200))
+    const canvas = host.querySelector('canvas')!
+    const pointer = (type: string, x: number, y: number) => {
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0 })
+      Object.defineProperties(e, { pointerId: { value: 1 }, pointerType: { value: 'mouse' } })
+      act(() => {
+        canvas.dispatchEvent(e)
+        flush(1)
+      })
+    }
+    type P = { id: string; x: number; y: number; r: number }
+    const nodes = () => (window as { __graphNodes?: () => P[] }).__graphNodes!()
+    const before = nodes()
+    const t = before.filter((n) => n.x > 200 && n.x < 600 && n.y > 150 && n.y < 450).sort((a, b) => b.r - a.r)[0]
+    const grab = { x: t.x + 4, y: t.y }
+    pointer('pointerdown', grab.x, grab.y)
+    for (let i = 1; i <= 10; i++) pointer('pointermove', grab.x + i * 10, grab.y + i * 5)
+    const during = nodes()
+    const dragged = during.find((n) => n.id === t.id)!
+    // Where it was grabbed stays under the pointer: no jump of the centre onto the pointer.
+    expect(Math.abs(dragged.x - (t.x + 100))).toBeLessThan(1.5)
+    expect(Math.abs(dragged.y - (t.y + 50))).toBeLessThan(1.5)
+    // The rest of the cloud follows gently instead of re-settling around the dragged note every frame.
+    const moved = during.filter((n) => n.id !== t.id).map((n) => {
+      const b = before.find((q) => q.id === n.id)!
+      return Math.hypot(n.x - b.x, n.y - b.y)
+    })
+    expect(moved.sort((a, b) => a - b)[Math.floor(moved.length / 2)]).toBeLessThan(8)
+    // Letting go: the note eases back into its group over many frames, it doesn't leap there in one.
+    pointer('pointerup', grab.x + 100, grab.y + 50)
+    const after = nodes().find((n) => n.id === t.id)!
+    expect(Math.hypot(after.x - dragged.x, after.y - dragged.y)).toBeLessThan(12)
+    act(() => root.unmount())
+  })
+
   it('accepts the atlas view (renders the cloud until Atlas lands)', () => {
     const { root } = mount(vault(10), { view: 'atlas' })
     expect(() => act(() => flush(10))).not.toThrow()
@@ -162,6 +200,46 @@ describe('GraphCanvas (cloud)', () => {
     expect(onSelect).toHaveBeenCalledWith(null)
     act(() => root.unmount())
   })
+  it('Atlas: two fingers pinch-zoom around their midpoint instead of jumping between them', () => {
+    const { root, host } = mount(vault(50), { view: 'atlas' })
+    act(() => flush(40))
+    const canvas = host.querySelector('canvas')!
+    const touch = (type: string, id: number, x: number, y: number) => {
+      const e = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: x, clientY: y, button: type === 'pointermove' ? -1 : 0 })
+      Object.defineProperties(e, { pointerId: { value: id }, pointerType: { value: 'touch' } })
+      act(() => {
+        canvas.dispatchEvent(e)
+        flush(1)
+      })
+    }
+    const nodes = () => (window as { __graphNodes?: () => { x: number; y: number }[] }).__graphNodes!()
+    const spread = () => {
+      const xs = nodes().map((n) => n.x)
+      return Math.max(...xs) - Math.min(...xs)
+    }
+    const centre = () => {
+      const xs = nodes().map((n) => n.x)
+      return (Math.max(...xs) + Math.min(...xs)) / 2
+    }
+    const before = spread()
+    touch('pointerdown', 1, 360, 300)
+    touch('pointerdown', 2, 440, 300)
+    const centres = [centre()]
+    for (let i = 1; i <= 8; i++) {
+      touch('pointermove', 1, 360 - i * 10, 300)
+      centres.push(centre())
+      touch('pointermove', 2, 440 + i * 10, 300)
+      centres.push(centre())
+    }
+    touch('pointerup', 1, 280, 300)
+    touch('pointerup', 2, 520, 300)
+    expect(spread()).toBeGreaterThan(before * 1.5)
+    // The midpoint of the fingers never moves, so neither should the picture jump sideways between moves.
+    const jumps = centres.slice(1).map((c, i) => Math.abs(c - centres[i]))
+    expect(Math.max(...jumps)).toBeLessThan(25)
+    act(() => root.unmount())
+  })
+
   it('Atlas: with nothing selected, going back does not call onSelect', () => {
     const onSelect = vi.fn()
     const { ref, root } = mount(vault(50), { view: 'atlas', onSelect })
