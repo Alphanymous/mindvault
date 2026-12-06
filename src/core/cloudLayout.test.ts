@@ -274,3 +274,25 @@ describe('cloud layout', () => {
     expect(l.tick()).toBe(true)
   })
 })
+
+describe('forces from the graph settings', () => {
+  const spread = (l: CloudLayout) => {
+    const mx = l.nodes.reduce((s, n) => s + n.x, 0) / l.nodes.length, my = l.nodes.reduce((s, n) => s + n.y, 0) / l.nodes.length
+    return Math.sqrt(l.nodes.reduce((s, n) => s + (n.x - mx) ** 2 + (n.y - my) ** 2, 0) / l.nodes.length)
+  }
+
+  it('stronger repulsion spreads the cloud out, a stronger centre pulls it in', () => {
+    const g = graph(120, F5, 90)
+    const base = spread(settle(createCloudLayout(g)))
+    expect(spread(settle(createCloudLayout(g, undefined, { repel: 2.5 })))).toBeGreaterThan(base * 1.1)
+    expect(spread(settle(createCloudLayout(g, undefined, { center: 3 })))).toBeLessThan(base)
+  })
+
+  it('setForces changes a settled layout in place and wakes it up', () => {
+    const l = settle(createCloudLayout(graph(80, F5, 60)))
+    const before = spread(l)
+    l.setForces({ repel: 2.5 })
+    expect(l.settled).toBe(false)
+    expect(spread(settle(l))).toBeGreaterThan(before * 1.1)
+  })
+})

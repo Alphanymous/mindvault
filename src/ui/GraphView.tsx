@@ -2,11 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { buildRegions, regionOf } from '../core/clusters'
 import { connectionsOf, neighbourhood, previewText, searchGraph } from '../core/graphQuery'
 import { nodeRole, ROLE_LABEL } from '../core/graphRole'
+import { DEFAULT_FORCES, type Forces } from '../core/cloudLayout'
 import { buildGraph, DEFAULT_GRAPH_OPTIONS, type GraphOptions } from '../core/links'
 import type { GraphNode, ItemType } from '../core/types'
 import { useAppState } from '../data/store'
 import { openOrCreateNote } from './commands'
 import { GraphCanvas, type GraphHandle, type GraphViewKind } from './GraphCanvas'
+import { RANGES, canAddGroup, loadPrefs, newGroup, savePrefs, type GraphDisplay, type GraphGroup, type GraphPrefs } from './graphSettings'
 import { playNode, setSoundOn, soundOn } from './graphSound'
 import { Icon } from './Icon'
 import { go } from './router'
@@ -60,6 +62,14 @@ export function GraphView({ focus }: { focus?: string }) {
   const [allLinks, setAllLinks] = useState(false)
   const [resultIdx, setResultIdx] = useState(0)
   const [searchFocused, setSearchFocused] = useState(false)
+  const [prefs, setPrefsState] = useState<GraphPrefs>(loadPrefs)
+  const setPrefs = (next: GraphPrefs) => {
+    setPrefsState(next)
+    savePrefs(next)
+  }
+  const setDisplay = (patch: Partial<GraphDisplay>) => setPrefs({ ...prefs, display: { ...prefs.display, ...patch } })
+  const setForce = (patch: Partial<Forces>) => setPrefs({ ...prefs, forces: { ...prefs.forces, ...patch } })
+  const setGroups = (groups: GraphGroup[]) => setPrefs({ ...prefs, groups })
   const handle = useRef<GraphHandle>(null)
   const searchRef = useRef<HTMLInputElement>(null)
   const q = useDebounced(searchTerm(query), 120)
@@ -77,6 +87,19 @@ export function GraphView({ focus }: { focus?: string }) {
   const extra = useMemo(() => new Map(live.map((i) => [i.id, `${i.folder} ${i.tags.map((t) => '#' + t).join(' ')}`])), [live])
   const matches = useMemo(() => searchGraph(data.nodes, q, extra), [data, q, extra])
   const highlight = useMemo(() => (q.trim() ? new Set(matches.map((n) => n.id)) : null), [q, matches])
+
+  // colour groups: each group's search lights its stars in its colour; the first matching group wins
+  const groupMatches = useMemo(
+    () => prefs.groups.map((g) => (searchTerm(g.query) ? searchGraph(data.nodes, searchTerm(g.query), extra) : [])),
+    [prefs.groups, data, extra],
+  )
+  const groupColors = useMemo(() => {
+    const colors = new Map<string, string>()
+    groupMatches.forEach((list, k) => {
+      for (const n of list) if (!colors.has(n.id)) colors.set(n.id, prefs.groups[k].color)
+    })
+    return colors.size ? colors : null
+  }, [groupMatches, prefs.groups])
 
   const node = selected ? (nodeById.get(selected) ?? null) : null
   const item = node && node.kind === 'item' ? byId.get(node.id) : undefined
@@ -281,6 +304,9 @@ export function GraphView({ focus }: { focus?: string }) {
             highlight={highlight}
             view={view}
             onHover={(id) => tone(id, false)}
+            display={prefs.display}
+            forces={prefs.forces}
+            groupColors={groupColors}
           />
         )}
 
@@ -297,26 +323,97 @@ export function GraphView({ focus }: { focus?: string }) {
       </div>
 
       {panelOpen && (
-        <div className="graph-panel glass">
-          <div className="panel-title"><Icon name="settings" size={15} /> <b>Graph settings</b></div>
+        <div className="graph-panel glass" role="region" aria-label="Graph settings">
+          <div className="panel-title">
+            <Icon name="settings" size={15} /> <b>Graph settings</b>
+            <button className="icon-btn" onClick={() => setPanelOpen(false)} aria-label="Close settings"><Icon name="x" size={15} /></button>
+          </div>
           <div className="stat-grid two">
             <div className="stat"><small>Stars</small><b className="all">{data.nodes.length}</b></div>
             <div className="stat"><small>Connections</small><b className="out">{data.edges.length}</b></div>
           </div>
-          <h4>Show</h4>
-          {flag('showTags', 'Tags')}
-          {flag('showFolders', 'Folders')}
-          {flag('showGhosts', 'Unwritten links')}
-          {flag('hideOrphans', 'Hide unconnected')}
-          <h4>Only these kinds</h4>
-          <div className="legend">
-            {(Object.keys(TYPE_META) as ItemType[]).map((t) => (
-              <button key={t} className={`legend-chip ${types.has(t) ? 'on' : ''}`} onClick={() => toggleType(t)} title={SHAPE_HINT[t]}>
-                <Icon name={TYPE_META[t].icon} size={13} /> {TYPE_META[t].plural}
+
+          <details className="gs-section" open>
+            <summary>Filters</summary>
+            {flag('showTags', 'Tags')}
+            {flag('showFolders', 'Folders')}
+            {flag('showGhosts', 'Unwritten links')}
+            {flag('hideOrphans', 'Hide unconnected')}
+            <div className="legend">
+              {(Object.keys(TYPE_META) as ItemType[]).map((t) => (
+                <button key={t} className={`legend-chip ${types.has(t) ? 'on' : ''}`} onClick={() => toggleType(t)} title={SHAPE_HINT[t]} aria-pressed={types.has(t)}>
+                  <Icon name={TYPE_META[t].icon} size={13} /> {TYPE_META[t].plural}
+                </button>
+              ))}
+            </div>
+          </details>
+
+          <details className="gs-section" open>
+            <summary>Groups</summary>
+            {prefs.groups.length === 0 && <p className="muted small">Colour the stars that match a search, like <span className="mono">#ai</span> or a folder name.</p>}
+            <ul className="gs-groups">
+              {prefs.groups.map((g, k) => (
+                <li key={g.id}>
+                  <input
+                    className="gs-swatch"
+                    type="color"
+                    value={g.color}
+                    onChange={(e) => setGroups(prefs.groups.map((x) => (x.id === g.id ? { ...x, color: e.target.value } : x)))}
+                    aria-label={`Colour for group ${k + 1}`}
+                  />
+                  <input
+                    className="gs-query"
+                    value={g.query}
+                    onChange={(e) => setGroups(prefs.groups.map((x) => (x.id === g.id ? { ...x, query: e.target.value } : x)))}
+                    placeholder="#tag, folder or words"
+                    aria-label={`Search for group ${k + 1}`}
+                  />
+                  <small className="mono muted" title="Matching stars">{groupMatches[k]?.length ?? 0}</small>
+                  <button className="icon-btn" onClick={() => setGroups(prefs.groups.filter((x) => x.id !== g.id))} aria-label={`Remove group ${k + 1}`}><Icon name="x" size={14} /></button>
+                </li>
+              ))}
+            </ul>
+            {canAddGroup(prefs.groups) && (
+              <button className="btn small" onClick={() => setGroups([...prefs.groups, newGroup(prefs.groups, q.trim())])}>
+                <Icon name="plus" size={14} /> New group
               </button>
-            ))}
-          </div>
-          <p className="muted small">Color = region. Shape = kind: dot note, ring web page, double ring PDF, cross prompt, square file. In 3D Space, drag to turn the cloud and pinch or scroll to zoom.</p>
+            )}
+          </details>
+
+          <details className="gs-section" open>
+            <summary>Display</summary>
+            <div className="gs-seg" role="group" aria-label="Style">
+              <button className={prefs.display.style === 'stars' ? 'on' : ''} aria-pressed={prefs.display.style === 'stars'} onClick={() => setDisplay({ style: 'stars' })}>Stars</button>
+              <button className={prefs.display.style === 'glow' ? 'on' : ''} aria-pressed={prefs.display.style === 'glow'} onClick={() => setDisplay({ style: 'glow' })}>Glow</button>
+            </div>
+            <label className="switch">
+              <input type="checkbox" checked={prefs.display.arrows} onChange={(e) => setDisplay({ arrows: e.target.checked })} />
+              <span className="track" />
+              Arrows
+            </label>
+            <Slider label="Text fade threshold" value={prefs.display.textFade} range={RANGES.textFade} onChange={(v) => setDisplay({ textFade: v })} />
+            <Slider label="Node size" value={prefs.display.nodeSize} range={RANGES.nodeSize} onChange={(v) => setDisplay({ nodeSize: v })} />
+            <Slider label="Link thickness" value={prefs.display.linkWidth} range={RANGES.linkWidth} onChange={(v) => setDisplay({ linkWidth: v })} />
+            <button className="btn small" onClick={() => handle.current?.animate()} disabled={view === 'atlas'} title={view === 'atlas' ? 'Switch to Cloud or 3D Space to animate' : 'Lay the graph out again and watch it come together'}>
+              <Icon name="spin" size={14} /> Animate
+            </button>
+          </details>
+
+          <details className="gs-section" open>
+            <summary>Forces</summary>
+            <Slider label="Center force" value={prefs.forces.center} range={RANGES.center} onChange={(v) => setForce({ center: v })} />
+            <Slider label="Repel force" value={prefs.forces.repel} range={RANGES.repel} onChange={(v) => setForce({ repel: v })} />
+            <Slider label="Link force" value={prefs.forces.link} range={RANGES.link} onChange={(v) => setForce({ link: v })} />
+            <Slider label="Link distance" value={prefs.forces.distance} range={RANGES.distance} onChange={(v) => setForce({ distance: v })} />
+            <button className="link-btn small" onClick={() => setPrefs({ ...prefs, forces: DEFAULT_FORCES })}>Reset forces</button>
+          </details>
+
+          <p className="muted small">
+            {prefs.display.style === 'stars'
+              ? 'Color = region or group. Bright white stars are hubs, your busiest notes.'
+              : 'Color = region or group. Shape = kind: dot note, ring web page, double ring PDF, cross prompt, square file.'}{' '}
+            In 3D Space, drag to turn the cloud and pinch or scroll to zoom.
+          </p>
           <p className="muted small">Keys: F show everything · Tab next connection · Enter open · Esc let go</p>
         </div>
       )}
@@ -390,5 +487,14 @@ export function GraphView({ focus }: { focus?: string }) {
         </aside>
       )}
     </div>
+  )
+}
+
+function Slider({ label, value, range, onChange }: { label: string; value: number; range: { min: number; max: number; step: number }; onChange(v: number): void }) {
+  return (
+    <label className="gs-slider">
+      <span>{label}</span>
+      <input type="range" min={range.min} max={range.max} step={range.step} value={value} onChange={(e) => onChange(Number(e.target.value))} />
+    </label>
   )
 }

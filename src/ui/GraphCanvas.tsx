@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
-import { createCloudLayout, type CloudLayout } from '../core/cloudLayout'
+import { createCloudLayout, type CloudLayout, type Forces } from '../core/cloudLayout'
 import { regionHues, regionOf, regionOfFolder, regionRgb } from '../core/clusters'
 import { hash01 } from '../core/hash'
 import type { GraphData, GraphNode } from '../core/types'
@@ -28,6 +28,7 @@ import {
   type View,
 } from './cloudGeometry'
 import { LABEL_SIZE, labelRequests } from './cloudLabelRules'
+import { DEFAULT_DISPLAY, type GraphDisplay } from './graphSettings'
 import { createAtlasScene, type AtlasScene } from './graphAtlas'
 import { placeLabels, type PlacedLabel } from './graphLabels'
 import {
@@ -56,6 +57,8 @@ export interface GraphHandle {
   focusSelected(): void
   /** Turn the slow sway of the cloud on or off; returns the new state. */
   toggleSpin(): boolean
+  /** Lay the cloud out again from scratch, so you can watch it come together. */
+  animate(): void
   /** Fly to a region's patch of the cloud (top-level folder). */
   focusRegion(name: string): void
 }
@@ -72,7 +75,23 @@ interface Props {
   view?: GraphViewKind
   /** The note under the pointer changed (null when it left every note). */
   onHover?(id: string | null): void
+  /** How the graph is drawn (style, arrows, sizes, when names show). Defaults to the glowing look. */
+  display?: GraphDisplay
+  /** The layout's user forces; changing them moves the cloud to its new balance without a new layout. */
+  forces?: Forces
+  /** Colour groups: star id to '#rrggbb', overriding its region colour. */
+  groupColors?: Map<string, string> | null
 }
+
+/** Without a display prop (the dashboard preview) the graph keeps its glowing look. */
+const CANVAS_DISPLAY: GraphDisplay = { ...DEFAULT_DISPLAY, style: 'glow' }
+/** Stars style: lines are a quiet grey (lit ones keep their colour), and the busiest notes count as hubs. */
+const STAR_LINK = 'rgb(150,162,186)'
+const HUB_SHARE = 0.08
+const MIN_HUB_DEGREE = 3
+/** Text fade: names wait for this much more (or less) zoom at the slider's ends. */
+const TEXT_FADE_RANGE = 1.5
+const hexRgb = (hex: string): RGB => [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)]
 
 export type GraphViewKind = 'cloud' | 'atlas' | 'space'
 
@@ -144,6 +163,8 @@ interface Scene {
   pitchTo: number
   /** Space view: someone is turning it by hand, so it doesn't turn by itself. */
   orbiting: boolean
+  /** Stars style: a note with at least this many connections is drawn as a bright hub. */
+  hubDegree: number
 }
 
 type DevWindow = Window & { __graphSettledAt?: number; __graphLabels?: PlacedLabel[]; __graphNodes?: () => { id: string; label: string; x: number; y: number; r: number }[] }
@@ -156,11 +177,11 @@ function emptyScene(): Scene {
     highlight: null, selectedId: undefined, selected: -1, hover: -1,
     view: { x: 0, y: 0, scale: 1 }, fitScale: 1, autoFit: true, fitted: false, flight: null,
     spin: true, amp: 0, reveal: null, ripple: null, signals: [], settledReported: false, drawn: false,
-    yaw: 0, pitch: 0, pitchTo: 0, orbiting: false,
+    yaw: 0, pitch: 0, pitchTo: 0, orbiting: false, hubDegree: Infinity,
   }
 }
 
-export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({ data, selectedId, onSelect, onOpen, compact, highlight, view = 'cloud', onHover }, ref) {
+export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({ data, selectedId, onSelect, onOpen, compact, highlight, view = 'cloud', onHover, display, forces, groupColors }, ref) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
   /** Space view's axis marker: three lines and a yaw / pitch read-out, updated by the frame loop without React. */
@@ -168,8 +189,8 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
   const sceneRef = useRef<Scene>(emptyScene())
   const sizeRef = useRef({ w: 300, h: 300, dpr: 1 })
   const paletteRef = useRef<Palette | null>(null)
-  const propsRef = useRef({ onSelect, onOpen, onHover, compact: !!compact, selectedId, highlight, view })
-  propsRef.current = { onSelect, onOpen, onHover, compact: !!compact, selectedId, highlight, view }
+  const propsRef = useRef({ onSelect, onOpen, onHover, compact: !!compact, selectedId, highlight, view, display: display ?? CANVAS_DISPLAY, forces, groupColors, data })
+  propsRef.current = { onSelect, onOpen, onHover, compact: !!compact, selectedId, highlight, view, display: display ?? CANVAS_DISPLAY, forces, groupColors, data }
   const isSpace = () => propsRef.current.view === 'space' && !propsRef.current.compact
   /** The Atlas scene while view is 'atlas'; the frame loop and pointer input hand over to it. */
   const atlasRef = useRef<AtlasScene | null>(null)
@@ -202,7 +223,12 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     sc.regionNames = [...names.keys()]
     const hues = regionHues([...sc.regionNames, ...liveRegionsRef.current.split('\n').filter(Boolean)])
     sc.regionColors = sc.regionNames.map((r) => regionRgb(hues.get(r)!))
-    sc.colors = sc.layout.nodes.map((n, i) => (sc.regionOfNode[i] >= 0 ? sc.regionColors[sc.regionOfNode[i]] : kindColor(pal, n.node)))
+    const groupOf = propsRef.current.groupColors
+    sc.colors = sc.layout.nodes.map((n, i) => {
+      const grouped = groupOf?.get(n.id)
+      if (grouped) return hexRgb(grouped)
+      return sc.regionOfNode[i] >= 0 ? sc.regionColors[sc.regionOfNode[i]] : kindColor(pal, n.node)
+    })
     sc.css = sc.colors.map((c) => `rgb(${c[0]},${c[1]},${c[2]})`)
     sc.sprites = sc.colors.map((c) => glowSprite(c))
     // Lines take the colour of the node they leave from; direct [[links]] a little brighter.
@@ -316,6 +342,11 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       const { w, h } = sizeRef.current
       const scale = Math.min(scaleLimits().max, Math.max(sc.view.scale, sc.fitScale * 2))
       flyTo(centreOn(sc.placed.sx[sc.selected], sc.placed.sy[sc.selected], sc.view, w, h, scale))
+    },
+    animate: () => {
+      if (atlasRef.current) return
+      // No warm start and no head start: every note flies out from the middle while you watch.
+      adoptLayout(createCloudLayout(propsRef.current.data, undefined, propsRef.current.forces), undefined, 0)
     },
     toggleSpin: () => {
       const sc = sceneRef.current
@@ -636,7 +667,10 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       const { sx, sy, f } = sc.placed
       const scale = sc.view.scale
       const zoom = scale / (sc.fitScale || 1)
-      const radius = (i: number) => sizeOf(sc.looks[i], scale, f[i])
+      const disp = propsRef.current.display
+      const stars = disp.style === 'stars'
+      const radius = (i: number) => sizeOf(sc.looks[i], scale, f[i]) * disp.nodeSize
+      const hub = (i: number) => nodes[i].node.kind === 'item' && nodes[i].degree >= sc.hubDegree
 
       g.setTransform(1, 0, 0, 1, 0, 0)
       g.globalCompositeOperation = 'source-over'
@@ -683,15 +717,17 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         const cx = ax[r] / an[r], cy = ay[r] / an[r]
         const reach = Math.max(28, Math.sqrt(a2[r] / an[r]) * 2.4)
         if (cx < -reach || cx > w + reach || cy < -reach || cy > h + reach) continue
-        g.globalAlpha = near || hl ? 0.35 : compactMode ? 0.7 : 0.85
-        g.drawImage(hazeSprite(sc.regionColors[r]), cx - reach, cy - reach, reach * 2, reach * 2)
+        if (!stars) {
+          g.globalAlpha = near || hl ? 0.35 : compactMode ? 0.7 : 0.85
+          g.drawImage(hazeSprite(sc.regionColors[r]), cx - reach, cy - reach, reach * 2, reach * 2)
+        }
         if (cx > 0 && cx < w && cy > 0 && cy < h) regionsOnScreen.push({ name: sc.regionNames[r], x: cx, y: cy })
       }
 
       // edges, one path per colour; those touching the focused node lit
       const edgeCount = sc.layout.edges.length
       const quiet = Math.max(0.07, Math.min(0.34, 6 / Math.sqrt(edgeCount + 1)))
-      const width = compactMode ? 0.6 : 0.7
+      const width = (compactMode ? 0.6 : 0.7) * disp.linkWidth
       const off = (a: number, b: number) =>
         (sx[a] < -20 && sx[b] < -20) || (sx[a] > w + 20 && sx[b] > w + 20) || (sy[a] < -20 && sy[b] < -20) || (sy[a] > h + 20 && sy[b] > h + 20)
       g.lineCap = 'round'
@@ -709,16 +745,37 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
             any = true
           }
           if (!any) continue
-          g.strokeStyle = grp.css
+          g.strokeStyle = stars && pass !== 2 ? STAR_LINK : grp.css
           if (pass === 2) {
             g.globalAlpha = 0.9
             g.lineWidth = width * 2.2
           } else {
-            const base = grp.link ? (focus >= 0 ? 0.15 : 0.5) : focus >= 0 ? 0.05 : quiet
+            const base = (grp.link ? (focus >= 0 ? 0.15 : 0.5) : focus >= 0 ? 0.05 : quiet) * (stars ? 0.7 : 1)
             g.globalAlpha = pass === 1 ? base * 0.25 : base
             g.lineWidth = width * (grp.link ? 1.4 : 1)
           }
           g.stroke()
+        }
+      }
+
+      // arrows: a small head on each [[link]], at the edge of the note it points to
+      if (disp.arrows && zoom > 0.5) {
+        const head = 2.5 + 2 * disp.linkWidth
+        for (const e of sc.layout.edges) {
+          if (e.kind !== 'link' || off(e.a, e.b)) continue
+          const dx = sx[e.b] - sx[e.a], dy = sy[e.b] - sy[e.a], d = Math.hypot(dx, dy)
+          const gap = radius(e.b) + 1.5
+          if (d < gap + head * 2) continue
+          const ux = dx / d, uy = dy / d, tx = sx[e.b] - ux * gap, ty = sy[e.b] - uy * gap
+          const pass = classOf(e.a, e.b)
+          g.globalAlpha = pass === 2 ? 0.95 : pass === 1 ? 0.12 : focus >= 0 ? 0.2 : 0.6
+          g.fillStyle = stars && pass !== 2 ? STAR_LINK : sc.css[e.a]
+          g.beginPath()
+          g.moveTo(tx, ty)
+          g.lineTo(tx - ux * head * 1.6 - uy * head * 0.7, ty - uy * head * 1.6 + ux * head * 0.7)
+          g.lineTo(tx - ux * head * 1.6 + uy * head * 0.7, ty - uy * head * 1.6 - ux * head * 0.7)
+          g.closePath()
+          g.fill()
         }
       }
 
@@ -767,8 +824,10 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         if (lite && kind === 'item') continue
         const r = radius(i)
         if (!visibleNode(i, r) || (low && kind === 'item' && r < 3 && i !== focus)) continue
+        // Stars style: only hubs and the focus glow, faintly; everything else is a crisp dot.
+        if (stars && i !== focus && !hub(i)) continue
         const halo = r * (kind === 'folder' ? 2.6 : 3.4) * (i === focus ? 1.4 : 1)
-        g.globalAlpha = (dimmed(i) ? 0.15 : 1) * (kind === 'tag' ? 0.5 : 0.8)
+        g.globalAlpha = (dimmed(i) ? 0.15 : 1) * (kind === 'tag' ? 0.5 : 0.8) * (stars ? 0.45 : 1)
         g.drawImage(sc.sprites[i], sx[i] - halo, sy[i] - halo, halo * 2, halo * 2)
       }
       g.globalCompositeOperation = 'source-over'
@@ -783,6 +842,19 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
           const side = Math.max(1.6, r)
           g.fillStyle = css
           g.fillRect(sx[i] - side / 2, sy[i] - side / 2, side, side)
+        } else if (stars && n.kind === 'item') {
+          // a dot in its colour; a hub is a bright white dot ringed in its colour
+          const big = hub(i)
+          g.fillStyle = big ? 'rgb(246,248,252)' : css
+          g.beginPath()
+          g.arc(sx[i], sy[i], Math.max(1.4, r * (big ? 0.95 : 0.72)), 0, Math.PI * 2)
+          g.fill()
+          if (big) {
+            g.strokeStyle = css
+            g.globalAlpha = alpha * 0.9
+            g.lineWidth = Math.max(1, r * 0.22)
+            g.stroke()
+          }
         } else if (n.kind === 'item') drawItemShape(g, n.itemType ?? 'note', sx[i], sy[i], r, css)
         else if (n.kind === 'folder' || n.kind === 'tag') {
           g.fillStyle = css
@@ -846,7 +918,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       // labels: one collision check for all of them, clear of each other, the edges and the panels
       g.globalCompositeOperation = 'source-over'
       const requests = labelRequests(
-        { nodes, sx, sy, radius, w, h, focus, selected: sc.selected, neighbours: sc.neighbours, ranked: sc.ranked, highlight: hl, zoom, compact: compactMode, regions: regionsOnScreen, obstacles: obstaclesRef.current },
+        { nodes, sx, sy, radius, w, h, focus, selected: sc.selected, neighbours: sc.neighbours, ranked: sc.ranked, highlight: hl, zoom: zoom * Math.pow(2, -disp.textFade * TEXT_FADE_RANGE), compact: compactMode, regions: regionsOnScreen, obstacles: obstaclesRef.current },
         measure,
       )
       const labels = placeLabels(requests, measure, { w, h }, obstaclesRef.current)
@@ -890,7 +962,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     }
     const hit = (p: { x: number; y: number }, touch: boolean) => {
       const sc = sceneRef.current
-      return pick(sc.looks, sc.placed, sc.view.scale, p.x, p.y, touch ? 16 : 8)
+      return pick(sc.looks, sc.placed, sc.view.scale, p.x, p.y, touch ? 16 : 8, undefined, propsRef.current.display.nodeSize)
     }
 
     // Atlas input: click an orb to fly in, a fanned note to select it (twice to open), empty space to go back.
@@ -1146,15 +1218,17 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // A new layout per data change, warm-started from the previous one so surviving notes stay where they were.
-  useEffect(() => {
+  /**
+   * Make `layout` the one drawn. `headStartMs` of layout runs first (reduced motion: enough to appear settled);
+   * a fresh layout (no `prev`, or Animate) frames itself again.
+   */
+  const adoptLayout = (layout: CloudLayout, prev: CloudLayout | undefined, headStartMs: number) => {
     const sc = sceneRef.current
-    const prev = sc.layout.nodes.length ? sc.layout : undefined
-    const layout = createCloudLayout(data, prev)
-    // Reduced motion: no unfolding, the settled cloud appears at once. Otherwise a short head start.
-    const stop = performance.now() + (calm ? 250 : prev ? 0 : 40)
+    const stop = performance.now() + (calm ? 250 : headStartMs)
     while (!layout.settled && performance.now() < stop) layout.tick()
     sc.layout = layout
+    const degrees = layout.nodes.filter((n) => n.node.kind === 'item').map((n) => n.degree).sort((a, b) => b - a)
+    sc.hubDegree = Math.max(MIN_HUB_DEGREE, degrees[Math.floor(degrees.length * HUB_SHARE)] ?? Infinity)
     sc.looks = layout.nodes.map(lookOf)
     sc.neighbours = layout.nodes.map(() => [])
     for (const e of layout.edges) {
@@ -1179,8 +1253,29 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     restyle()
     syncHighlight()
     kickRef.current()
+  }
+
+  // A new layout per data change, warm-started from the previous one so surviving notes stay where they were.
+  useEffect(() => {
+    const sc = sceneRef.current
+    const prev = sc.layout.nodes.length ? sc.layout : undefined
+    adoptLayout(createCloudLayout(data, prev, propsRef.current.forces), prev, prev ? 0 : 40)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data])
+
+  // Forces move the current cloud to its new balance; colour groups recolour it. Neither builds a new layout.
+  useEffect(() => {
+    if (!forces) return
+    sceneRef.current.layout.setForces(forces)
+    kickRef.current()
+  }, [forces])
+  useEffect(() => {
+    if (!sceneRef.current.layout.nodes.length) return
+    restyle()
+    kickRef.current()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groupColors])
+  useEffect(() => kickRef.current(), [display])
 
   // Atlas: one scene per data, theme-independent colours and view switch; the previous scene's focus carries over.
   useEffect(() => {

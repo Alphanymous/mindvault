@@ -12,6 +12,7 @@ import { startFolderAutoSync } from '../sync/folder'
 import { syncPeerNow } from '../sync/peer'
 import { Capture } from './Capture'
 import { ClustersPage } from './ClustersPage'
+import { DailyPage } from './DailyPage'
 import { GraphView } from './GraphView'
 import { Home } from './Home'
 import { Icon } from './Icon'
@@ -210,7 +211,7 @@ export function App() {
     [collections, live, seen],
   )
   const freshCount = collectionCounts.new ?? 0
-  const moreActive = route.name === 'prompts' || route.name === 'clusters' || route.name === 'settings'
+  const recallActive = route.name === 'prompts' || route.name === 'clusters' || route.name === 'settings'
   const recent = usage.recent.map((id) => byId.get(id)).filter((i): i is Item => !!i).slice(0, 5)
 
   return (
@@ -227,6 +228,7 @@ export function App() {
         </button>
         <nav>
           <NavLink route={{ name: 'home' }} active={route.name === 'home'} icon="home" label="Home" />
+          <NavLink route={{ name: 'daily' }} active={route.name === 'daily'} icon="calendar" label="Daily" />
           <NavLink route={{ name: 'library' }} active={route.name === 'library' && !route.c} icon="library" label="Library" />
           <NavLink route={{ name: 'prompts' }} active={route.name === 'prompts'} icon="prompt" label="Prompts" />
           <NavLink route={{ name: 'graph' }} active={route.name === 'graph'} icon="graph" label="Graph" />
@@ -268,14 +270,15 @@ export function App() {
         {route.name === 'clusters' && <ClustersPage />}
         {route.name === 'library' && <Library route={route} />}
         {route.name === 'graph' && <GraphView key={route.focus ?? 'all'} focus={route.focus} />}
+        {route.name === 'daily' && <DailyPage date={route.date} />}
         {route.name === 'item' && <ItemView id={route.id} page={route.page} />}
         {route.name === 'settings' && <Settings route={route} />}
         {route.name === 'pair' && <PairPage token={route.token} />}
       </main>
 
       <nav className="tabbar" aria-label="Main">
-        <TabLink route={{ name: 'home' }} active={route.name === 'home'} icon="home" label="Home" badge={freshCount} />
-        <TabLink route={{ name: 'library' }} active={route.name === 'library' || route.name === 'item'} icon="library" label="Library" />
+        <TabLink route={{ name: 'home' }} active={route.name === 'home' || route.name === 'graph'} icon="graph" label="Vault" badge={freshCount} />
+        <TabLink route={{ name: 'daily' }} active={route.name === 'daily'} icon="calendar" label="Daily" />
         <button
           className="fab"
           onPointerDown={fabDown}
@@ -288,17 +291,17 @@ export function App() {
         >
           <Icon name="plus" size={24} />
         </button>
-        <TabLink route={{ name: 'graph' }} active={route.name === 'graph'} icon="graph" label="Graph" />
         <button
-          className={`tab ${moreActive ? 'on' : ''}`}
+          className={`tab ${recallActive ? 'on' : ''}`}
           onClick={() => setMore(true)}
           aria-haspopup="dialog"
           aria-expanded={more}
-          aria-current={moreActive ? 'page' : undefined}
+          aria-current={recallActive ? 'page' : undefined}
         >
-          <span className="tab-icon"><Icon name="more" size={21} /></span>
-          <span>More</span>
+          <span className="tab-icon"><Icon name="search" size={21} /></span>
+          <span>Recall</span>
         </button>
+        <TabLink route={{ name: 'library' }} active={route.name === 'library' || route.name === 'item'} icon="library" label="Library" />
       </nav>
 
       {palette !== null && <Palette initial={palette} onClose={() => setPalette(null)} actions={actions} />}

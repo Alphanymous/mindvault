@@ -108,8 +108,36 @@
 .insp-cta .btn.primary { flex: 1; justify-content: center; font-weight: 600; }
 .insp-cta .btn.on { border-color: var(--green); color: var(--green); }
 .insp-cta .btn-like { width: 46px; height: auto; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: hsl(220 34% 13% / .8); }
-.graph-page .graph-panel { top: 18px; right: 74px; z-index: 7; }
-.graph-page .graph-panel ~ .graph-card.inspector { top: auto; bottom: 22px; max-height: calc(100% - 120px); }
+/* settings panel: under the search on the left, so it never covers the note card on the right */
+.graph-page .graph-panel { top: 226px; left: 18px; right: auto; width: 296px; max-height: calc(100% - 246px); z-index: 7; gap: 8px; }
+.graph-panel .panel-title { display: flex; align-items: center; gap: 8px; }
+.graph-panel .panel-title .icon-btn { margin-left: auto; width: 30px; height: 30px; }
+.gs-section { border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.gs-section > summary {
+  list-style: none; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; letter-spacing: .08em;
+  text-transform: uppercase; color: var(--muted); padding: 2px 0; user-select: none;
+}
+.gs-section > summary::-webkit-details-marker { display: none; }
+.gs-section > summary::before { content: ''; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s; }
+.gs-section[open] > summary::before { transform: rotate(45deg); }
+.gs-section > summary:hover { color: var(--text); }
+.gs-section:not([open]) { gap: 0; }
+.gs-groups { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.gs-groups li { display: flex; align-items: center; gap: 6px; }
+.gs-groups .icon-btn { width: 28px; height: 28px; flex: none; }
+.gs-swatch { width: 26px; height: 26px; flex: none; padding: 0; border: 1px solid var(--border-strong); border-radius: 50%; background: none; cursor: pointer; overflow: hidden; }
+.gs-swatch::-webkit-color-swatch-wrapper { padding: 0; }
+.gs-swatch::-webkit-color-swatch { border: 0; border-radius: 50%; }
+.gs-swatch::-moz-color-swatch { border: 0; border-radius: 50%; }
+.gs-query { flex: 1; min-width: 0; padding: 6px 9px; font-size: 13px; border-radius: 8px; background: var(--well); border: 1px solid var(--border); color: var(--text); }
+.gs-query:focus { outline: none; box-shadow: var(--ring); border-color: color-mix(in srgb, var(--blue) 50%, transparent); }
+.gs-seg { display: flex; padding: 3px; gap: 3px; border-radius: 10px; background: var(--well); border: 1px solid var(--border); }
+.gs-seg button { flex: 1; padding: 6px 8px; border-radius: 7px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.gs-seg button.on { color: var(--text); background: hsl(220 34% 16%); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.gs-slider { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
+.gs-slider input { width: 100%; accent-color: var(--green); height: 22px; }
+.gs-section .btn.small { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 13px; }
+.gs-section .link-btn { align-self: flex-start; }
 
 /* Light theme: styles.css gives .graph-page the dark tokens in both themes, since the sky is always dark. These two come from glass.css. */
 [data-theme='light'] .graph-page { --well: hsl(222 46% 5.5%); --hair: hsl(210 70% 82% / 0.05); }
@@ -139,7 +167,6 @@
   .sheet-grip { display: block; width: 40px; height: 4px; border-radius: 4px; background: var(--border-strong); margin: 0 auto 6px; }
   .graph-page .graph-card.inspector .insp-title { font-size: 26px; line-height: 31px; }
   .graph-page .graph-panel { position: fixed; top: auto; left: 12px; right: 12px; bottom: calc(84px + var(--safe-b)); width: auto; max-height: 60vh; z-index: 30; }
-  .graph-page .graph-panel ~ .graph-card.inspector { bottom: auto; max-height: none; }
   .graph-page .empty.center { padding: 24px; }
 }
 @keyframes sheet-up { from { transform: translateY(16px); opacity: 0; } }

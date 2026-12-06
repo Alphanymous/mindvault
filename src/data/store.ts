@@ -83,6 +83,8 @@ export async function saveSettings(patch: Partial<Settings>) {
 }
 
 export interface NewItemInput extends ClassifyInput {
+  /** A fixed id instead of a new one (daily notes, so every device writes to the same note). Must not exist yet. */
+  id?: string
   type?: ItemType
   blob?: Blob
   size?: number
@@ -99,7 +101,8 @@ export async function createItem(input: NewItemInput): Promise<Item> {
   // file on disk changed after it was picked ("Failed to write blobs"), and classifying can take a while.
   const blob = input.blob ? await copyToMemory(input.blob, input.mime || input.blob.type || 'application/octet-stream') : undefined
   const now = Date.now()
-  const id = newId()
+  const id = input.id ?? newId()
+  if (input.id && state.items.some((i) => i.id === input.id)) throw new Error(`An item with id ${input.id} already exists.`)
   const existing = state.items
   let suggestion: Suggestion = classify({ ...input, forcedType: input.type ?? input.forcedType }, { items: existing })
   const s = state.settings

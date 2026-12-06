@@ -6,6 +6,7 @@ export type Route =
   | { name: 'clusters' }
   | { name: 'library'; folder?: string; type?: string; tag?: string; c?: string }
   | { name: 'graph'; focus?: string }
+  | { name: 'daily'; date?: string }
   | { name: 'item'; id: string; page?: number }
   | { name: 'settings'; tab?: string }
   | { name: 'pair'; token: string }
@@ -26,6 +27,8 @@ export function parseHash(hash: string): Route {
       return { name: 'library', folder: q.get('folder') ?? undefined, type: q.get('type') ?? undefined, tag: q.get('tag') ?? undefined, c: q.get('c') ?? undefined }
     case 'graph':
       return { name: 'graph', focus: q.get('focus') ?? undefined }
+    case 'daily':
+      return { name: 'daily', date: rest[0] || undefined }
     case 'item':
       return rest[0] ? { name: 'item', id: rest[0], page: Number(q.get('page')) > 0 ? Number(q.get('page')) : undefined } : { name: 'home' }
     case 'settings':
@@ -60,6 +63,8 @@ export function href(route: Route): string {
       return '#/prompts'
     case 'clusters':
       return '#/clusters'
+    case 'daily':
+      return route.date ? `#/daily/${route.date}` : '#/daily'
     default:
       return '#/home'
   }

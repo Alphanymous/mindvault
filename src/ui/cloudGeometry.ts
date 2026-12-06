@@ -150,11 +150,11 @@ export const centreOn = (sx: number, sy: number, view: View, w: number, h: numbe
 })
 
 /** Nearest node within `slop` pixels of its edge, or -1. */
-export function pick(looks: Look[], placed: Placed, scale: number, px: number, py: number, slop: number, skip?: (i: number) => boolean): number {
+export function pick(looks: Look[], placed: Placed, scale: number, px: number, py: number, slop: number, skip?: (i: number) => boolean, sizeMul = 1): number {
   let best = -1, bestGap = slop
   for (let i = 0; i < looks.length; i++) {
     if (skip?.(i)) continue
-    const gap = Math.hypot(placed.sx[i] - px, placed.sy[i] - py) - sizeOf(looks[i], scale, placed.f[i])
+    const gap = Math.hypot(placed.sx[i] - px, placed.sy[i] - py) - sizeOf(looks[i], scale, placed.f[i]) * sizeMul
     if (gap < bestGap) { bestGap = gap; best = i }
   }
   return best

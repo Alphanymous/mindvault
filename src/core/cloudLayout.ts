@@ -18,6 +18,8 @@ export interface CloudLayout {
   edges: { a: number; b: number; kind: EdgeKind }[]
   tick(): boolean            // false once settled
   reheat(level: number): void
+  /** Change the four user forces in place (no new layout) and stir the cloud so it moves to its new balance. */
+  setForces(forces: Partial<Forces>): void
   readonly settled: boolean
   /** Centre of each region's lobe, for labels and focusRegion. */
   regionCentres(): Map<string, { x: number; y: number; radius: number }>
@@ -37,6 +39,16 @@ const GOLDEN_ANGLE = 2.39996
  * into a dense star), and `round` squeezes the cloud along whichever axis it is stretched.
  */
 const PARAMS = { center: 0.4, repel: 1.6, link: 1, distance: 40, anchor: 0.02, pack: 0.08, separate: 1, cohesion: 0.3, lobe: 0.8, folderPull: 0.1, round: 0.2 }
+/**
+ * The four forces the graph settings expose, as multipliers of the defaults above (1 = as tuned): `center` pulls
+ * everything toward the middle, `repel` pushes notes apart, `link` is how hard a connection pulls, `distance` how
+ * long a connection likes to be.
+ */
+export interface Forces { center: number; repel: number; link: number; distance: number }
+export const DEFAULT_FORCES: Forces = { center: 1, repel: 1, link: 1, distance: 1 }
+/** How far a settled cloud is stirred when a force changes: enough to move, not enough to scramble it. */
+const FORCE_HEAT = 0.35
+
 /** Ring scale of the anchor spiral (EleSync seed(): 38 * sqrt(i + 0.5) * sqrt(groups)). */
 const ANCHOR_RING = 38
 /** A warm start only nudges the old cloud, so existing nodes stay where the reader last saw them. */
@@ -60,7 +72,16 @@ function weight(node: GraphNode): { charge: number; mass: number } {
   return { charge: 1, mass: 1 }
 }
 
-export function createCloudLayout(data: GraphData, prev?: CloudLayout): CloudLayout {
+export function createCloudLayout(data: GraphData, prev?: CloudLayout, forces: Partial<Forces> = {}): CloudLayout {
+  const P = { ...PARAMS }
+  const applyForces = (f: Partial<Forces>) => {
+    const all = { ...DEFAULT_FORCES, ...f }
+    P.center = PARAMS.center * all.center
+    P.repel = PARAMS.repel * all.repel
+    P.link = PARAMS.link * all.link
+    P.distance = PARAMS.distance * all.distance
+  }
+  applyForces(forces)
   const index = new Map<string, number>()
   data.nodes.forEach((node, i) => index.set(node.id, i))
   const count = data.nodes.length
@@ -106,7 +127,7 @@ export function createCloudLayout(data: GraphData, prev?: CloudLayout): CloudLay
     const [fresh, near] = placed[e.a] ? [e.b, e.a] : [e.a, e.b]
     const n = nodes[fresh]
     if (placed[fresh] || placed[near] !== 1 || (n.region && n.region !== nodes[near].region)) continue
-    const angle = hash01(n.id, 1) * Math.PI * 2, radius = PARAMS.distance * (0.5 + 0.5 * hash01(n.id, 2))
+    const angle = hash01(n.id, 1) * Math.PI * 2, radius = P.distance * (0.5 + 0.5 * hash01(n.id, 2))
     n.x = nodes[near].x + Math.cos(angle) * radius; n.y = nodes[near].y + Math.sin(angle) * radius
     placed[fresh] = 2
   }
@@ -202,14 +223,14 @@ export function createCloudLayout(data: GraphData, prev?: CloudLayout): CloudLay
   function tick(): boolean {
     if (alpha < ALPHA_MIN) return false
     build()
-    const strength = REPEL_BASE * PARAMS.repel * alpha
+    const strength = REPEL_BASE * P.repel * alpha
     for (let i = 0; i < count; i++) repel(i, strength)
     for (let k = 0; k < edges.length; k++) {
       const e = edges[k], a = nodes[e.a], b = nodes[e.b]
       const dx = b.x + b.vx - a.x - a.vx, dy = b.y + b.vy - a.y - a.vy
       const d = Math.hypot(dx, dy) || 1e-6
-      const rest = (PARAMS.distance + spread[k]) * (e.kind === 'link' ? 0.8 : 1)
-      const f = (d - rest) / d * alpha * pull[k] * PARAMS.link * (e.kind === 'folder' ? PARAMS.folderPull : 1)
+      const rest = (P.distance + spread[k]) * (e.kind === 'link' ? 0.8 : 1)
+      const f = (d - rest) / d * alpha * pull[k] * P.link * (e.kind === 'folder' ? P.folderPull : 1)
       b.vx -= dx * f * bias[k]; b.vy -= dy * f * bias[k]
       a.vx += dx * f * (1 - bias[k]); a.vy += dy * f * (1 - bias[k])
     }
@@ -224,26 +245,26 @@ export function createCloudLayout(data: GraphData, prev?: CloudLayout): CloudLay
     // squeezes the long axis and widens the short one; a round cloud feels nothing.
     let sxx = 0, syy = 0, sxy = 0
     for (const n of nodes) { sxx += (n.x - mx) ** 2; syy += (n.y - my) ** 2; sxy += (n.x - mx) * (n.y - my) }
-    const k = (PARAMS.round * alpha) / (sxx + syy || 1), squeeze = (k * (sxx - syy)) / 2, shear = k * sxy
+    const k = (P.round * alpha) / (sxx + syy || 1), squeeze = (k * (sxx - syy)) / 2, shear = k * sxy
     // Radius of the whole cloud as a uniform disc; each region's lobe fills its share of that area.
     const cloudRadius = Math.sqrt((2 * (sxx + syy)) / (count || 1))
     // Lobes move as blocks: toward their anchor, toward the middle (so they pack), and apart where two overlap.
     for (let r = 0; r < regionCount; r++) {
-      lobeRadius[r] = PARAMS.lobe * cloudRadius * Math.sqrt(members[r] / count)
+      lobeRadius[r] = P.lobe * cloudRadius * Math.sqrt(members[r] / count)
       const a = regionAnchors[r]
-      blockX[r] = (a.x - centreX[r]) * PARAMS.anchor + (mx - centreX[r]) * PARAMS.pack
-      blockY[r] = (a.y - centreY[r]) * PARAMS.anchor + (my - centreY[r]) * PARAMS.pack
+      blockX[r] = (a.x - centreX[r]) * P.anchor + (mx - centreX[r]) * P.pack
+      blockY[r] = (a.y - centreY[r]) * P.anchor + (my - centreY[r]) * P.pack
     }
     for (let r = 0; r < regionCount; r++) for (let q = r + 1; q < regionCount; q++) {
       const dx = centreX[q] - centreX[r], dy = centreY[q] - centreY[r], d = Math.hypot(dx, dy) || 1
       const overlap = lobeRadius[r] + lobeRadius[q] - d
       if (overlap <= 0) continue
-      const push = (overlap / d) * PARAMS.separate, share = members[q] / (members[r] + members[q])
+      const push = (overlap / d) * P.separate, share = members[q] / (members[r] + members[q])
       blockX[r] -= dx * push * share; blockY[r] -= dy * push * share
       blockX[q] += dx * push * (1 - share); blockY[q] += dy * push * (1 - share)
     }
     for (let i = 0; i < count; i++) {
-      const n = nodes[i], gravity = PARAMS.center * (degree[i] ? 0.02 : 0.06) * alpha, r = regionId[i]
+      const n = nodes[i], gravity = P.center * (degree[i] ? 0.02 : 0.06) * alpha, r = regionId[i]
       n.vx -= n.x * gravity + squeeze * (n.x - mx) + shear * (n.y - my)
       n.vy -= n.y * gravity - squeeze * (n.y - my) + shear * (n.x - mx)
       if (r >= 0) {
@@ -253,8 +274,8 @@ export function createCloudLayout(data: GraphData, prev?: CloudLayout): CloudLay
         const dx = centreX[r] - n.x, dy = centreY[r] - n.y, d = Math.hypot(dx, dy) || 1
         const excess = d - lobeRadius[r]
         if (excess > 0) {
-          n.vx += (dx / d) * excess * PARAMS.cohesion * alpha
-          n.vy += (dy / d) * excess * PARAMS.cohesion * alpha
+          n.vx += (dx / d) * excess * P.cohesion * alpha
+          n.vy += (dy / d) * excess * P.cohesion * alpha
         }
       }
       n.vx *= 0.6; n.vy *= 0.6
@@ -291,6 +312,10 @@ export function createCloudLayout(data: GraphData, prev?: CloudLayout): CloudLay
     edges,
     tick,
     reheat(level: number) { if (count) alpha = Math.max(alpha, level) },
+    setForces(f: Partial<Forces>) {
+      applyForces(f)
+      if (count) alpha = Math.max(alpha, FORCE_HEAT)
+    },
     get settled() { return alpha < ALPHA_MIN },
     regionCentres,
   }
