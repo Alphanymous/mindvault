@@ -2,7 +2,7 @@ import { blobsDb } from '../data/db'
 import { getState, replaceItemsFromSync } from '../data/store'
 import type { BlobPayload, LocalSide } from './peerEngine'
 
-function blobToBase64(blob: Blob): Promise<string> {
+export function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const r = new FileReader()
     r.onload = () => resolve(String(r.result).split(',', 2)[1] ?? '')
@@ -11,7 +11,7 @@ function blobToBase64(blob: Blob): Promise<string> {
   })
 }
 
-function base64ToBlob(b64: string, mime: string): Blob {
+export function base64ToBlob(b64: string, mime: string): Blob {
   const bin = atob(b64)
   const bytes = new Uint8Array(bin.length)
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)

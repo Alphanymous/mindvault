@@ -55,10 +55,18 @@ export function cloudStats(nodes: CloudNode[]): CloudStats {
 /** The turn at a given time; `amp` (0..1) fades the sway in and out. */
 export const swayAngle = (time: number, amp: number) => Math.sin(time * SWAY_SPEED) * SWAY * amp
 
-/** A turn of the cloud worked out once per frame: the trig and perspective shared by every point. */
-interface Turn { s: CloudStats; cos: number; sin: number; k: number; amp: number }
-const turning = (s: CloudStats, angle: number, amp: number): Turn =>
-  ({ s, cos: Math.cos(angle), sin: Math.sin(angle), k: ((300 / Math.max(120, s.radius)) * 1.4) / DEPTH_RANGE, amp })
+/** Furthest the 3D view tilts up or down, in radians. */
+export const MAX_PITCH = 1.1
+
+/**
+ * A turn of the cloud worked out once per frame: the trig and perspective shared by every point. `angle` turns it
+ * around the vertical axis (yaw); `pitch` tilts it towards or away from you (only the 3D view uses it).
+ */
+interface Turn { s: CloudStats; cos: number; sin: number; pc: number; ps: number; k: number; amp: number }
+const turning = (s: CloudStats, angle: number, amp: number, pitch = 0): Turn => ({
+  s, cos: Math.cos(angle), sin: Math.sin(angle), pc: Math.cos(pitch), ps: Math.sin(pitch),
+  k: ((300 / Math.max(120, s.radius)) * 1.4) / DEPTH_RANGE, amp,
+})
 
 /** A projected point; reused as scratch so a frame allocates nothing per node. */
 export interface Point { x: number; y: number; f: number }
@@ -66,11 +74,13 @@ const scratch: Point = { x: 0, y: 0, f: 1 }
 
 /** Where a world point lands at view scale 1 and offset 0, and its perspective factor, written into `out`. */
 function turnInto(t: Turn, x: number, y: number, zr: number, out: Point) {
-  const z = zr * t.s.radius * 0.9, dx = x - t.s.mx
-  const across = dx * t.cos + z * t.sin, depth = -dx * t.sin + z * t.cos
+  const z = zr * t.s.radius * 0.9, dx = x - t.s.mx, dy = y - t.s.my
+  const across = dx * t.cos + z * t.sin, turned = -dx * t.sin + z * t.cos
+  // With no pitch (pc 1, ps 0) this is the plain sway: up stays up and depth is the turned z.
+  const up = dy * t.pc - turned * t.ps, depth = dy * t.ps + turned * t.pc
   const f = 1 + t.amp * (Math.max(0.6, Math.min(1.7, 1 + depth * t.k)) - 1)
   out.x = t.s.mx + across * f
-  out.y = t.s.my + (y - t.s.my) * f
+  out.y = t.s.my + up * f
   out.f = f
 }
 
@@ -78,8 +88,8 @@ function turnInto(t: Turn, x: number, y: number, zr: number, out: Point) {
 export interface Placed { sx: Float64Array; sy: Float64Array; f: Float64Array }
 export const newPlaced = (count: number): Placed => ({ sx: new Float64Array(count), sy: new Float64Array(count), f: new Float64Array(count) })
 
-export function place(nodes: CloudNode[], looks: Look[], s: CloudStats, view: View, angle: number, amp: number, time: number, drift: boolean, out: Placed) {
-  const t = turning(s, angle, amp)
+export function place(nodes: CloudNode[], looks: Look[], s: CloudStats, view: View, angle: number, amp: number, time: number, drift: boolean, out: Placed, pitch = 0) {
+  const t = turning(s, angle, amp, pitch)
   for (let i = 0; i < nodes.length; i++) {
     const n = nodes[i], look = looks[i]
     turnInto(t, n.x, n.y, look.zr, scratch)
@@ -93,8 +103,8 @@ export function place(nodes: CloudNode[], looks: Look[], s: CloudStats, view: Vi
 }
 
 /** Project one world point (dust, a region centre) the same way as the nodes, into `out` (a new point if omitted). */
-export function placePoint(x: number, y: number, zr: number, s: CloudStats, view: View, angle: number, amp: number, out: Point = { x: 0, y: 0, f: 1 }): Point {
-  turnInto(turning(s, angle, amp), x, y, zr, out)
+export function placePoint(x: number, y: number, zr: number, s: CloudStats, view: View, angle: number, amp: number, out: Point = { x: 0, y: 0, f: 1 }, pitch = 0): Point {
+  turnInto(turning(s, angle, amp, pitch), x, y, zr, out)
   out.x = out.x * view.scale + view.x
   out.y = out.y * view.scale + view.y
   return out
@@ -110,13 +120,15 @@ export interface Frame { x: number; y: number; w: number; h: number }
  * The view that frames every node with a 10 % margin on each side, centred in `frame`. With the sway on, the
  * frame covers the cloud at both ends of the turn, so nothing leaves the screen as it swings.
  */
-export function fitView(nodes: CloudNode[], looks: Look[], s: CloudStats, frame: Frame, swaying: boolean, margin = 0.1): View {
+export function fitView(nodes: CloudNode[], looks: Look[], s: CloudStats, frame: Frame, swaying: boolean, margin = 0.1, orbit?: { pitch: number }): View {
   const { w, h } = frame
   const cx = frame.x + w / 2, cy = frame.y + h / 2
   if (!nodes.length || w <= 0 || h <= 0) return { x: cx, y: cy, scale: 1 }
   let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity
-  for (const angle of swaying ? [-SWAY, 0, SWAY] : [0]) {
-    const t = turning(s, angle, swaying ? 1 : 0)
+  // The 3D view turns all the way round, so its frame covers the cloud from every side at the current tilt.
+  const angles = orbit ? [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4, Math.PI, (5 * Math.PI) / 4, (3 * Math.PI) / 2, (7 * Math.PI) / 4] : swaying ? [-SWAY, 0, SWAY] : [0]
+  for (const angle of angles) {
+    const t = turning(s, angle, orbit || swaying ? 1 : 0, orbit?.pitch ?? 0)
     for (let i = 0; i < nodes.length; i++) {
       turnInto(t, nodes[i].x, nodes[i].y, looks[i].zr, scratch)
       if (scratch.x < minX) minX = scratch.x

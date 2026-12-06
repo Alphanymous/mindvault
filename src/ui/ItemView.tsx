@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { normalizeTag, parseInlineTags } from '../core/markdown'
 import type { Annotation, GraphNode, Item } from '../core/types'
-import { createItem, deleteItem, getBlob, updateItem, useAppState } from '../data/store'
+import { deleteItem, getBlob, updateItem, useAppState } from '../data/store'
+import { openOrCreateNote } from './commands'
 import { useRelated } from '../data/meaning'
 import { markOpened } from '../data/usage'
 import { Editor } from './item/Editor'
@@ -88,8 +89,7 @@ function ItemBody({ item, page }: { item: Item; page?: number }) {
     if (n.kind === 'item') go({ name: 'item', id: n.id })
     else if (n.kind === 'tag') go({ name: 'library', tag: n.label.slice(1) })
     else if (n.kind === 'ghost') {
-      const it = await createItem({ title: n.label, content: `# ${n.label}\n\n`, organized: true, type: 'note' })
-      go({ name: 'item', id: it.id })
+      await openOrCreateNote(n.label)
     }
   }
 

@@ -52,7 +52,11 @@ beforeEach(() => {
   frames = new Map()
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(() => fakeContext(calls) as unknown as CanvasRenderingContext2D)
   // jsdom has no layout: give the canvas a desktop-sized box
-  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(() => ({ left: 0, top: 0, right: 800, bottom: 600, x: 0, y: 0, width: 800, height: 600, toJSON() {} }) as DOMRect)
+  // Every element is 800x600, except the 3D axis marker: CSS hides it outside the Space view, so in a browser it measures 0.
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    const size = this.closest('.graph-gizmo') ? 0 : 1
+    return { left: 0, top: 0, right: 800 * size, bottom: 600 * size, x: 0, y: 0, width: 800 * size, height: 600 * size, toJSON() {} } as DOMRect
+  })
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
     const id = nextFrame++
     frames.set(id, cb)

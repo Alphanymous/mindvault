@@ -180,6 +180,9 @@ function learnedFolder(tags: string[], keywords: string[], items: Item[]): { fol
   return best && best.score >= 2 ? best : null
 }
 
+/** Most tags a capture gets automatically (tags written in the text are all kept). */
+export const MAX_AUTO_TAGS = 4
+
 export function classify(input: ClassifyInput, ctx: ClassifyContext = {}): Suggestion {
   const { type, reason: typeReason } = detectType(input)
   const fm = parseFrontmatter(input.content)
@@ -231,20 +234,21 @@ export function classify(input: ClassifyInput, ctx: ClassifyContext = {}): Sugge
   }
 
   // --- tags ---
-  const tags = new Set<string>(explicitTags)
+  // Tags the user wrote are always kept. Automatic ones stay few: a frequent word becomes a tag only when the vault
+  // already uses it as a tag, so each capture no longer adds a handful of one-off tags that clutter every list.
+  const auto = new Set<string>()
   const domain = domainOf(input.url)
-  if (domain) tags.add(domain.split('.').slice(-2, -1)[0] ?? domain)
-  if (type === 'prompt') tags.add('prompt')
-  if (topics[0] && topics[0].score >= 2) for (const h of topics[0].hits.slice(0, 2)) tags.add(h.replace(/\s+/g, '-'))
-  for (const k of keywords) {
-    if (tags.size >= 6) break
-    tags.add(k)
-  }
+  if (domain) auto.add(domain.split('.').slice(-2, -1)[0] ?? domain)
+  if (type === 'prompt') auto.add('prompt')
+  if (topics[0] && topics[0].score >= 2) for (const h of topics[0].hits.slice(0, 2)) auto.add(h.replace(/\s+/g, '-'))
+  const known = new Set((ctx.items ?? []).filter((i) => !i.deleted).flatMap((i) => i.tags))
+  for (const k of keywords) if (known.has(k)) auto.add(k)
+  const tags = [...new Set([...explicitTags, ...auto])].slice(0, Math.max(explicitTags.length, MAX_AUTO_TAGS))
 
   return {
     type,
     folder,
-    tags: [...tags].slice(0, 6),
+    tags,
     confidence: Math.round(confidence * 100) / 100,
     reason: [typeReason, folderReason].filter(Boolean).join(' · '),
   }

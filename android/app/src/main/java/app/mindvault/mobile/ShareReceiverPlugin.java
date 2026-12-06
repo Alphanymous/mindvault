@@ -1,5 +1,6 @@
 package app.mindvault.mobile;
 
+import android.app.Activity;
 import android.content.ContentResolver;
 import android.content.Intent;
 import android.database.Cursor;
@@ -7,6 +8,7 @@ import android.net.Uri;
 import android.provider.OpenableColumns;
 import android.util.Base64;
 
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.IntentCompat;
 
 import com.getcapacitor.JSArray;
@@ -14,10 +16,16 @@ import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -56,6 +64,69 @@ public class ShareReceiverPlugin extends Plugin {
             pending.add(new Intent(intent));
         }
         return true;
+    }
+
+    /** Where the text waits while the user picks a place to save it (see saveFile). */
+    private File pendingSaveFile() {
+        return new File(getContext().getCacheDir(), "pending-save.txt");
+    }
+
+    /**
+     * Save text (a backup) to a file the user picks with the system "Save to" screen.
+     * The Android web view can't download files, so the web app's Export button calls this instead.
+     * The text is parked in a cache file and removed from the call: Capacitor keeps the call's data in the
+     * activity's saved state while the picker is open, and a large backup there would crash the app.
+     * Resolves { saved: false } when the user cancels.
+     */
+    @PluginMethod
+    public void saveFile(PluginCall call) {
+        String text = call.getString("text");
+        if (text == null) {
+            call.reject("Nothing to save");
+            return;
+        }
+        try (OutputStream out = new FileOutputStream(pendingSaveFile())) {
+            out.write(text.getBytes(StandardCharsets.UTF_8));
+        } catch (Exception e) {
+            call.reject("Could not prepare the backup: " + e.getMessage());
+            return;
+        }
+        call.getData().remove("text");
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(call.getString("mime", "application/json"));
+        intent.putExtra(Intent.EXTRA_TITLE, call.getString("name", "mindvault-backup.json"));
+        startActivityForResult(call, intent, "saveFileResult");
+    }
+
+    @ActivityCallback
+    private void saveFileResult(PluginCall call, ActivityResult result) {
+        File parked = pendingSaveFile();
+        try {
+            if (call == null) return;
+            JSObject out = new JSObject();
+            Intent data = result.getData();
+            if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null || !parked.exists()) {
+                out.put("saved", false);
+                call.resolve(out);
+                return;
+            }
+            try (InputStream in = new FileInputStream(parked);
+                 OutputStream stream = getContext().getContentResolver().openOutputStream(data.getData(), "wt")) {
+                if (stream == null) throw new java.io.IOException("the file could not be opened");
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) != -1) stream.write(buf, 0, n);
+            } catch (Exception e) {
+                call.reject("Could not write the backup: " + e.getMessage());
+                return;
+            }
+            out.put("saved", true);
+            call.resolve(out);
+        } finally {
+            //noinspection ResultOfMethodCallIgnored
+            parked.delete();
+        }
     }
 
     @PluginMethod

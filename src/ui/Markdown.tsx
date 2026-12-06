@@ -3,7 +3,7 @@ import { Marked } from 'marked'
 import DOMPurify from 'dompurify'
 import { parseFrontmatter } from '../core/markdown'
 import { useAppState } from '../data/store'
-import { createItem } from '../data/store'
+import { openOrCreateNote } from './commands'
 import { IMAGE_SCHEME, isImageId } from '../core/images'
 import { enhanceProse, handleCodeCopy } from './proseEnhance'
 import { buildCarousels } from './carousel'
@@ -85,8 +85,7 @@ export function Markdown({ source }: { source: string }) {
     const [raw, flag] = href.slice('wikilink:'.length).split('?')
     const value = decodeURIComponent(raw)
     if (flag === 'missing') {
-      const item = await createItem({ title: value, content: `# ${value}\n\n`, organized: true, type: 'note' })
-      go({ name: 'item', id: item.id })
+      await openOrCreateNote(value)
     } else {
       go({ name: 'item', id: value })
     }

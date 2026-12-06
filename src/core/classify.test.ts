@@ -84,6 +84,13 @@ describe('classify', () => {
     expect(s.folder).toBe('Garden')
   })
 
+  it('keeps automatic tags few: frequent words become tags only when the vault already uses them', () => {
+    const content = 'Sourdough starter needs flour and water. Feed the starter daily; flour quality matters. Water temperature too.'
+    expect(classify({ title: 'Bread', content }).tags).toEqual([])
+    const existing: Item = { id: '1', type: 'note', title: 'x', content: '', folder: 'Food', tags: ['flour'], status: 'organized', createdAt: 1, updatedAt: 1 }
+    expect(classify({ title: 'Bread', content }, { items: [existing] }).tags).toEqual(['flour'])
+  })
+
   it('classifies pdf files by name', () => {
     const s = classify({ fileName: 'invoice-march.pdf', content: 'invoice total revenue tax payment invoice tax', mime: 'application/pdf' })
     expect(s.type).toBe('pdf')

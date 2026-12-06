@@ -1,30 +1,45 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { buildRegions } from '../core/clusters'
+import { buildRegions, regionOf } from '../core/clusters'
 import { connectionsOf, neighbourhood, previewText, searchGraph } from '../core/graphQuery'
+import { nodeRole, ROLE_LABEL } from '../core/graphRole'
 import { buildGraph, DEFAULT_GRAPH_OPTIONS, type GraphOptions } from '../core/links'
 import type { GraphNode, ItemType } from '../core/types'
-import { createItem, useAppState } from '../data/store'
-import { GraphCanvas, type GraphHandle } from './GraphCanvas'
+import { useAppState } from '../data/store'
+import { openOrCreateNote } from './commands'
+import { GraphCanvas, type GraphHandle, type GraphViewKind } from './GraphCanvas'
+import { playNode, setSoundOn, soundOn } from './graphSound'
 import { Icon } from './Icon'
 import { go } from './router'
 import { TYPE_META, useDebounced } from './util'
 
 const SHAPE_HINT: Record<ItemType, string> = { note: 'dot', web: 'ring', pdf: 'double ring', prompt: 'cross', file: 'square' }
 const MAX_RESULTS = 6
-const MAX_CONNECTIONS = 8
+/** Matches the phone layout in graph.css. */
+const PHONE = '(max-width: 820px)'
+/** Connections the inspector lists before "View all". */
+const MAX_CONNECTIONS = 5
 const NEIGHBOURHOOD_HOPS = 2
 
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input, textarea, select, [contenteditable="true"]')
 
-type GraphViewMode = 'cloud' | 'atlas'
+const VIEWS: { id: GraphViewKind; label: string; icon: string; mode: string }[] = [
+  { id: 'space', label: '3D Space', icon: 'cube', mode: '3D space · drag to orbit' },
+  { id: 'cloud', label: 'Cloud', icon: 'graph', mode: 'Cloud · drag to pan or move a star' },
+  { id: 'atlas', label: 'Atlas', icon: 'cluster', mode: 'Atlas · tap a region to fly in' },
+]
 const VIEW_KEY = 'mv.graph.view'
-const storedView = (): GraphViewMode => {
+const storedView = (): GraphViewKind => {
   try {
-    return localStorage.getItem(VIEW_KEY) === 'atlas' ? 'atlas' : 'cloud'
+    const v = localStorage.getItem(VIEW_KEY)
+    return v === 'atlas' || v === 'cloud' ? v : 'space'
   } catch {
-    return 'cloud'
+    return 'space'
   }
 }
+
+const nodeIcon = (n: GraphNode) => (n.kind === 'item' ? TYPE_META[n.itemType ?? 'note'].icon : n.kind === 'folder' ? 'folder' : 'tag')
+/** "[[Some note]]" searches for "Some note". */
+const searchTerm = (q: string) => q.trim().replace(/^\[\[/, '').replace(/\]\]$/, '')
 
 export function GraphView({ focus }: { focus?: string }) {
   const { items, links } = useAppState()
@@ -33,42 +48,46 @@ export function GraphView({ focus }: { focus?: string }) {
   const [opts, setOpts] = useState<Omit<GraphOptions, 'filter' | 'types'>>({ ...DEFAULT_GRAPH_OPTIONS, showTags: false, showGhosts: false })
   const [types, setTypes] = useState<Set<ItemType>>(new Set(Object.keys(TYPE_META) as ItemType[]))
   const [panelOpen, setPanelOpen] = useState(false)
-  const [atlasOpen, setAtlasOpen] = useState(() => window.innerWidth > 1100)
-  // "Open in graph" (focus) always starts in Cloud and leaves the remembered choice alone
-  const [view, setView] = useState<GraphViewMode>(() => (focus ? 'cloud' : storedView()))
+  // "Open in graph" (focus) never starts in Atlas, which shows regions rather than single notes
+  const [view, setView] = useState<GraphViewKind>(() => {
+    const v = storedView()
+    return focus && v === 'atlas' ? 'space' : v
+  })
   const [selected, setSelected] = useState<string | null>(focus ?? null)
   const [localOnly, setLocalOnly] = useState(false)
   const [spin, setSpin] = useState(true)
+  const [sound, setSound] = useState(soundOn)
+  const [allLinks, setAllLinks] = useState(false)
   const [resultIdx, setResultIdx] = useState(0)
   const [searchFocused, setSearchFocused] = useState(false)
   const handle = useRef<GraphHandle>(null)
   const searchRef = useRef<HTMLInputElement>(null)
-  const q = useDebounced(query, 120)
+  const q = useDebounced(searchTerm(query), 120)
 
   const live = useMemo(() => items.filter((i) => !i.deleted), [items])
+  const byId = useMemo(() => new Map(live.map((i) => [i.id, i])), [live])
   const full = useMemo(() => buildGraph(items, { ...opts, types: types.size === 5 ? undefined : types }), [items, opts, types])
-  // "Only this neighbourhood": the selected star and what sits within two connections of it
+  // "Isolate": the selected star and what sits within two connections of it
   const data = useMemo(() => (localOnly && selected ? neighbourhood(full, selected, NEIGHBOURHOOD_HOPS) : full), [full, localOnly, selected])
-  // regions come from all live notes, so colours and the legend stay put while filtering
+  // regions come from all live notes, so colours and the chips stay put while filtering
   const regions = useMemo(() => buildRegions(buildGraph(live).nodes), [live])
+  const nodeById = useMemo(() => new Map(data.nodes.map((n) => [n.id, n])), [data])
 
   // search lights stars up instead of removing them, so you keep your bearings
   const extra = useMemo(() => new Map(live.map((i) => [i.id, `${i.folder} ${i.tags.map((t) => '#' + t).join(' ')}`])), [live])
   const matches = useMemo(() => searchGraph(data.nodes, q, extra), [data, q, extra])
   const highlight = useMemo(() => (q.trim() ? new Set(matches.map((n) => n.id)) : null), [q, matches])
 
-  const node = data.nodes.find((n) => n.id === selected) ?? null
-  const item = node && node.kind === 'item' ? live.find((i) => i.id === node.id) : undefined
+  const node = selected ? (nodeById.get(selected) ?? null) : null
+  const item = node && node.kind === 'item' ? byId.get(node.id) : undefined
   const connections = useMemo(() => (selected ? connectionsOf(data, selected) : []), [data, selected])
+  const role = useMemo(() => (selected ? nodeRole(full, selected) : 'unlinked'), [full, selected])
 
   const open = async (n: GraphNode) => {
     if (n.kind === 'item') go({ name: 'item', id: n.id })
     else if (n.kind === 'tag') go({ name: 'library', tag: n.label.slice(1) })
     else if (n.kind === 'folder') go({ name: 'library', folder: n.label })
-    else {
-      const it = await createItem({ title: n.label, content: `# ${n.label}\n\n`, organized: true, type: 'note' })
-      go({ name: 'item', id: it.id })
-    }
+    else await openOrCreateNote(n.label)
   }
 
   const pickResult = (n: GraphNode) => {
@@ -76,9 +95,41 @@ export function GraphView({ focus }: { focus?: string }) {
     searchRef.current?.blur()
   }
 
+  // Sound (when switched on): a soft tone when a star is pointed at, a fuller one when it is picked.
+  const tone = (id: string | null, strong: boolean) => {
+    const n = id ? nodeById.get(id) : undefined
+    if (n) playNode(regionOf(n) ?? n.kind, n.degree, strong)
+  }
+  useEffect(() => tone(selected, true), [selected]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setAllLinks(false), [selected])
+  // Phones: the card opens below the graph, so bring the graph to the top and let the card peek in under it.
+  const stageRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const stage = stageRef.current
+    if (!selected || !stage || !window.matchMedia(PHONE).matches) return
+    if (stage.getBoundingClientRect().top < 8) return
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    stage.scrollIntoView({ block: 'start', behavior: still ? 'auto' : 'smooth' })
+  }, [selected])
+
+  // Next connection (the button, and Tab): cycles around the star you started from instead of wandering off.
+  const stepRef = useRef<{ anchor: string; ids: string[] } | null>(null)
+  const stepConnection = (back = false) => {
+    if (!selected) return false
+    let step = stepRef.current
+    if (!step || (selected !== step.anchor && !step.ids.includes(selected))) {
+      step = { anchor: selected, ids: connections.map((c) => c.id) }
+      stepRef.current = step
+    }
+    if (!step.ids.length) return false
+    const at = step.ids.indexOf(selected)
+    setSelected(step.ids[(at + (back ? -1 : 1) + step.ids.length) % step.ids.length])
+    return true
+  }
+
   // keyboard: F fits everything, Tab steps through the selected star's connections, Enter opens, Esc lets go
-  const keyState = useRef({ selected, connections, node, open, view })
-  keyState.current = { selected, connections, node, open, view }
+  const keyState = useRef({ selected, node, open, view, stepConnection })
+  keyState.current = { selected, node, open, view, stepConnection }
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || document.querySelector('.overlay')) return
@@ -95,26 +146,15 @@ export function GraphView({ focus }: { focus?: string }) {
         e.preventDefault()
         void s.open(s.node)
       } else if (e.key === 'Tab' && s.selected) {
-        // Tab cycles around the star you started from, instead of wandering off through each new star's links.
-        let step = stepRef.current
-        if (!step || (s.selected !== step.anchor && !step.ids.includes(s.selected))) {
-          step = { anchor: s.selected, ids: s.connections.map((c) => c.id) }
-          stepRef.current = step
-        }
-        if (!step.ids.length) return
-        e.preventDefault()
-        const at = step.ids.indexOf(s.selected)
-        const next = step.ids[(at + (e.shiftKey ? -1 : 1) + step.ids.length) % step.ids.length]
-        setSelected(next)
+        if (s.stepConnection(e.shiftKey)) e.preventDefault()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [])
-  const stepRef = useRef<{ anchor: string; ids: string[] } | null>(null)
   useEffect(() => setResultIdx(0), [q])
 
-  const chooseView = (v: GraphViewMode) => {
+  const chooseView = (v: GraphViewKind) => {
     setView(v)
     try {
       localStorage.setItem(VIEW_KEY, v)
@@ -122,11 +162,19 @@ export function GraphView({ focus }: { focus?: string }) {
       /* private mode: the choice just isn't remembered */
     }
   }
+  const toggleSound = () => {
+    setSoundOn(!sound)
+    setSound(!sound)
+  }
   const toggleType = (t: ItemType) => {
     const next = new Set(types)
     if (next.has(t)) next.delete(t)
     else next.add(t)
     setTypes(next.size ? next : new Set(Object.keys(TYPE_META) as ItemType[]))
+  }
+  const close = () => {
+    setSelected(null)
+    setLocalOnly(false)
   }
   const flag = (k: keyof typeof opts, label: string) => (
     <label className="switch">
@@ -136,97 +184,118 @@ export function GraphView({ focus }: { focus?: string }) {
     </label>
   )
   const results = matches.slice(0, MAX_RESULTS)
+  const current = VIEWS.find((v) => v.id === view)!
+  const shown = allLinks ? connections : connections.slice(0, MAX_CONNECTIONS)
+  const backlinks = item ? (links.backlinks.get(item.id)?.length ?? 0) : 0
+  const outgoing = item ? (links.outgoing.get(item.id)?.length ?? 0) : 0
 
   return (
-    <div className="graph-page">
-      {live.length === 0 ? (
-        <div className="empty center">
-          <h2>Your graph starts with your first note</h2>
-          <p>Link notes with [[double brackets]] and they appear here as a living map.</p>
-        </div>
-      ) : (
-        <GraphCanvas ref={handle} data={data} selectedId={selected} onSelect={setSelected} onOpen={open} highlight={highlight} view={view} />
-      )}
-
-      <div className="graph-search-wrap">
-        <div className="graph-view-switch glass" role="group" aria-label="Graph view">
-          {(['cloud', 'atlas'] as const).map((v) => (
-            <button key={v} className={view === v ? 'on' : ''} aria-pressed={view === v} onClick={() => chooseView(v)}>
-              {v === 'cloud' ? 'Cloud' : 'Atlas'}
+    <div className={`graph-page view-${view} ${node ? 'has-card' : ''}`}>
+      <div className="graph-hud">
+        <div className="graph-search-wrap">
+          <div className="graph-search glass">
+            <Icon name="search" size={17} />
+            <div className="graph-search-field">
+              <input
+                ref={searchRef}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onFocus={() => setSearchFocused(true)}
+                onBlur={() => setSearchFocused(false)}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowDown') { e.preventDefault(); setResultIdx((i) => Math.min(results.length - 1, i + 1)) }
+                  else if (e.key === 'ArrowUp') { e.preventDefault(); setResultIdx((i) => Math.max(0, i - 1)) }
+                  else if (e.key === 'Enter' && results[resultIdx]) pickResult(results[resultIdx])
+                  else if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur() }
+                }}
+                placeholder={`Search ${data.nodes.length} stars, #tags or [[links]]`}
+                aria-label="Find in the graph"
+                role="combobox"
+                aria-expanded={searchFocused && results.length > 0}
+                aria-controls="graph-results"
+                aria-activedescendant={results[resultIdx] ? `graph-result-${resultIdx}` : undefined}
+              />
+              <span className="graph-mode mono"><i className="live-dot" aria-hidden="true" />{current.mode}</span>
+            </div>
+            {query && <span className="graph-count mono">{matches.length}</span>}
+            {query && <button className="icon-btn" onClick={() => setQuery('')} aria-label="Clear search"><Icon name="x" size={14} /></button>}
+            <button className={`graph-options-btn icon-btn ${panelOpen ? 'on' : ''}`} onClick={() => setPanelOpen(!panelOpen)} aria-expanded={panelOpen} aria-label="Graph options" title="Options">
+              <Icon name="settings" size={17} />
             </button>
-          ))}
-        </div>
-        <div className="graph-search glass">
-          <Icon name="search" size={16} />
-          <input
-            ref={searchRef}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onFocus={() => setSearchFocused(true)}
-            onBlur={() => setSearchFocused(false)}
-            onKeyDown={(e) => {
-              if (e.key === 'ArrowDown') { e.preventDefault(); setResultIdx((i) => Math.min(results.length - 1, i + 1)) }
-              else if (e.key === 'ArrowUp') { e.preventDefault(); setResultIdx((i) => Math.max(0, i - 1)) }
-              else if (e.key === 'Enter' && results[resultIdx]) pickResult(results[resultIdx])
-              else if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur() }
-            }}
-            placeholder="Find a star…"
-            aria-label="Find in the graph"
-            role="combobox"
-            aria-expanded={searchFocused && results.length > 0}
-            aria-controls="graph-results"
-            aria-activedescendant={results[resultIdx] ? `graph-result-${resultIdx}` : undefined}
-          />
-          {query && <span className="graph-count">{matches.length}</span>}
-          {query && <button className="icon-btn" onClick={() => setQuery('')} aria-label="Clear search"><Icon name="x" size={14} /></button>}
-        </div>
-        {searchFocused && query.trim() && (
-          <ul className="graph-results glass" id="graph-results" role="listbox" aria-label="Matching stars">
-            {results.length === 0 && <li className="muted small" role="option" aria-selected="false" aria-disabled="true">No star matches “{query.trim()}”</li>}
-            {results.map((n, i) => (
-              <li key={n.id} id={`graph-result-${i}`} role="option" aria-selected={i === resultIdx} className={i === resultIdx ? 'on' : ''} onMouseDown={(e) => { e.preventDefault(); pickResult(n) }} onMouseEnter={() => setResultIdx(i)}>
-                <Icon name={n.kind === 'item' ? TYPE_META[n.itemType ?? 'note'].icon : n.kind === 'folder' ? 'folder' : 'tag'} size={14} />
-                <span>{n.label}</span>
-                <small>{n.degree}</small>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <div className="graph-zoom glass">
-        <button className="icon-btn" onClick={() => handle.current?.zoomBy(1.4)} aria-label="Zoom in"><Icon name="plus" /></button>
-        <button className="icon-btn" onClick={() => handle.current?.zoomBy(1 / 1.4)} aria-label="Zoom out"><Icon name="minus" /></button>
-        <button className="icon-btn" onClick={() => handle.current?.fit()} aria-label="Show everything (F)" title="Show everything (F)"><Icon name="fit" /></button>
-        <button className="icon-btn" onClick={() => handle.current?.focusSelected()} disabled={!selected} aria-label="Fly to selected" title="Fly to selected"><Icon name="target" /></button>
-        <button className={`icon-btn ${spin ? 'on' : ''}`} onClick={() => setSpin(handle.current?.toggleSpin() ?? false)} aria-pressed={spin} aria-label="Slow rotation" title="Slow rotation"><Icon name="spin" /></button>
-      </div>
-
-      {regions.length > 0 && (
-        <nav className={`atlas glass ${atlasOpen ? '' : 'closed'}`} aria-label="Regions">
-          <button className="atlas-head" onClick={() => setAtlasOpen(!atlasOpen)} aria-expanded={atlasOpen}>
-            <Icon name="graph" size={14} /> <span>Regions</span> <small>{regions.length} regions</small>
-          </button>
-          {atlasOpen && (
-            <ul className="atlas-list">
-              <li>
-                <button onClick={() => handle.current?.fit()}><i className="all" /> <span>Whole galaxy</span> <small>{data.nodes.length}</small></button>
-              </li>
-              {regions.map((r) => (
-                <li key={r.name}>
-                  <button onClick={() => handle.current?.focusRegion(r.name)} title="Fly to this region">
-                    <i style={{ background: r.css, boxShadow: `0 0 10px ${r.css}` }} /> <span>{r.name}</span> <small>{r.count}</small>
-                  </button>
+          </div>
+          {searchFocused && q.trim() && (
+            <ul className="graph-results glass" id="graph-results" role="listbox" aria-label="Matching stars">
+              {results.length === 0 && <li className="muted small" role="option" aria-selected="false" aria-disabled="true">No star matches “{q.trim()}”</li>}
+              {results.map((n, i) => (
+                <li key={n.id} id={`graph-result-${i}`} role="option" aria-selected={i === resultIdx} className={i === resultIdx ? 'on' : ''} onMouseDown={(e) => { e.preventDefault(); pickResult(n) }} onMouseEnter={() => setResultIdx(i)}>
+                  <Icon name={nodeIcon(n)} size={14} />
+                  <span>{n.label}</span>
+                  <small className="mono">{n.degree}</small>
                 </li>
               ))}
             </ul>
           )}
-        </nav>
-      )}
+        </div>
 
-      <button className={`graph-options-btn glass icon-btn ${panelOpen ? 'on' : ''}`} onClick={() => setPanelOpen(!panelOpen)} aria-expanded={panelOpen} aria-label="Graph options" title="Options">
-        <Icon name="settings" size={17} />
-      </button>
+        {regions.length > 0 && (
+          <div className="graph-regions lib-filters" role="group" aria-label="Regions">
+            <button className="region-chip on" onClick={() => handle.current?.fit()} title="Show everything (F)">
+              <i className="all" /> All stars <small className="mono">{data.nodes.length}</small>
+            </button>
+            {regions.map((r) => (
+              <button key={r.name} className="region-chip" onClick={() => handle.current?.focusRegion(r.name)} title="Fly to this region">
+                <i style={{ background: r.css, boxShadow: `0 0 8px ${r.css}` }} /> {r.name} <small className="mono">{r.count}</small>
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="graph-modes">
+          <div className="graph-view-switch glass" role="group" aria-label="Graph view">
+            {VIEWS.map((v) => (
+              <button key={v.id} className={view === v.id ? 'on' : ''} aria-pressed={view === v.id} onClick={() => chooseView(v.id)}>
+                <Icon name={v.icon} size={15} /> <span>{v.label}</span>
+              </button>
+            ))}
+          </div>
+          <div className="graph-readout glass mono" aria-label="Graph size">
+            <span><b>{data.nodes.length}</b> stars</span>
+            <span><b>{data.edges.length}</b> links</span>
+          </div>
+        </div>
+      </div>
+
+      <div className="graph-stage" ref={stageRef}>
+        {live.length === 0 ? (
+          <div className="empty center">
+            <h2>Your graph starts with your first note</h2>
+            <p>Link notes with [[double brackets]] and they appear here as a living map.</p>
+          </div>
+        ) : (
+          <GraphCanvas
+            ref={handle}
+            data={data}
+            selectedId={selected}
+            onSelect={setSelected}
+            onOpen={open}
+            highlight={highlight}
+            view={view}
+            onHover={(id) => tone(id, false)}
+          />
+        )}
+
+        <div className="graph-zoom glass" role="toolbar" aria-label="Graph controls">
+          <button className="icon-btn" onClick={() => handle.current?.zoomBy(1.4)} aria-label="Zoom in" title="Zoom in"><Icon name="plus" /></button>
+          <button className="icon-btn" onClick={() => handle.current?.zoomBy(1 / 1.4)} aria-label="Zoom out" title="Zoom out"><Icon name="minus" /></button>
+          <span className="pod-sep" aria-hidden="true" />
+          <button className={`icon-btn ${spin ? 'on' : ''}`} onClick={() => setSpin(handle.current?.toggleSpin() ?? false)} aria-pressed={spin} aria-label={view === 'space' ? 'Turn by itself' : 'Slow sway'} title={view === 'space' ? 'Turn by itself' : 'Slow sway'}><Icon name="spin" /></button>
+          <button className="icon-btn" onClick={() => handle.current?.fit()} aria-label="Show everything (F)" title="Show everything (F)"><Icon name="fit" /></button>
+          <button className="icon-btn" onClick={() => handle.current?.focusSelected()} disabled={!selected} aria-label="Fly to selected" title="Fly to selected"><Icon name="target" /></button>
+          <span className="pod-sep" aria-hidden="true" />
+          <button className={`icon-btn ${sound ? 'on' : ''}`} onClick={toggleSound} aria-pressed={sound} aria-label="Star sounds" title={sound ? 'Star sounds on' : 'Star sounds off'}><Icon name={sound ? 'sound' : 'soundOff'} /></button>
+        </div>
+      </div>
+
       {panelOpen && (
         <div className="graph-panel glass">
           <div className="panel-title"><Icon name="settings" size={15} /> <b>Graph settings</b></div>
@@ -247,57 +316,76 @@ export function GraphView({ focus }: { focus?: string }) {
               </button>
             ))}
           </div>
-          <p className="muted small">Color = region; the cloud groups each region into its own patch. Shape = kind: dot note, ring web page, double ring PDF, cross prompt, square file.</p>
+          <p className="muted small">Color = region. Shape = kind: dot note, ring web page, double ring PDF, cross prompt, square file. In 3D Space, drag to turn the cloud and pinch or scroll to zoom.</p>
           <p className="muted small">Keys: F show everything · Tab next connection · Enter open · Esc let go</p>
         </div>
       )}
 
       {node && (
-        <aside className="graph-card glass" aria-label="Selected star">
+        <aside className="graph-card glass inspector" aria-label="Selected star">
+          <div className="sheet-grip" aria-hidden="true" />
+          <div className="insp-top">
+            <span className={`role-badge role-${role}`}>{node.kind === 'item' ? ROLE_LABEL[role] : node.kind === 'ghost' ? 'Not written yet' : node.kind === 'folder' ? 'Folder' : 'Tag'}</span>
+            {item && <span className="insp-stat mono"><Icon name="link" size={13} /> <b>{backlinks}</b> backlinks</span>}
+            {item && <span className="insp-stat mono"><b>{outgoing}</b> out</span>}
+            <span className="insp-tools">
+              <button className="icon-btn" onClick={() => handle.current?.focusSelected()} aria-label="Fly to this star" title="Fly to this star"><Icon name="target" size={16} /></button>
+              <button className="icon-btn" onClick={() => void open(node)} aria-label="Open" title="Open"><Icon name="external" size={16} /></button>
+              <button className="icon-btn" onClick={close} aria-label="Close"><Icon name="x" size={16} /></button>
+            </span>
+          </div>
           <div className="graph-card-kind muted small">
-            <Icon name={node.kind === 'item' ? TYPE_META[node.itemType ?? 'note'].icon : node.kind === 'folder' ? 'folder' : 'tag'} size={12} />
-            {node.kind === 'item' ? TYPE_META[node.itemType ?? 'note'].label : node.kind === 'ghost' ? 'Not written yet' : node.kind}
+            <Icon name={nodeIcon(node)} size={12} />
+            {node.kind === 'item' ? TYPE_META[node.itemType ?? 'note'].label : node.kind === 'ghost' ? 'Unwritten link' : node.kind}
             {item?.folder && <span> · {item.folder}</span>}
           </div>
-          <h3>{node.label}</h3>
-          <div className="stat-grid">
-            <div className="stat"><small>Backlinks</small><b className="in">{item ? (links.backlinks.get(item.id)?.length ?? 0) : '—'}</b></div>
-            <div className="stat"><small>Links out</small><b className="out">{item ? (links.outgoing.get(item.id)?.length ?? 0) : '—'}</b></div>
-            <div className="stat"><small>Total</small><b className="all">{node.degree}</b></div>
-          </div>
-          {item && item.content.trim() && <p className="graph-card-preview">{previewText(item.content, 150)}</p>}
+          <h3 className="insp-title">{node.label}</h3>
+          {item && item.content.trim() && <blockquote className="insp-quote">“{previewText(item.content, 150)}”</blockquote>}
           {item && item.tags.length > 0 && (
             <div className="chips">
-              {item.tags.slice(0, 6).map((t) => <span key={t} className="chip">#{t}</span>)}
+              {item.tags.slice(0, 6).map((t) => <span key={t} className="chip tag-chip mono">#{t}</span>)}
             </div>
           )}
           {connections.length > 0 && (
             <>
-              <h4><Icon name="cluster" size={12} /> Connected ({connections.length})</h4>
-              <ul className="graph-card-links">
-                {connections.slice(0, MAX_CONNECTIONS).map((c) => (
-                  <li key={c.id}>
-                    <button onClick={() => setSelected(c.id)} title="Go to this star">
-                      <Icon name={c.kind === 'item' ? TYPE_META[c.itemType ?? 'note'].icon : c.kind === 'folder' ? 'folder' : 'tag'} size={13} />
-                      <span>{c.label}</span>
-                      <Icon name="arrow" size={12} />
-                    </button>
-                  </li>
-                ))}
+              <div className="insp-sub">
+                <span className="caps">Direct connections ({connections.length})</span>
+                {connections.length > MAX_CONNECTIONS && (
+                  <button className="link-btn small mono" onClick={() => setAllLinks(!allLinks)}>{allLinks ? 'Show less' : 'View all'}</button>
+                )}
+              </div>
+              <ul className="insp-links">
+                {shown.map((c) => {
+                  const ci = c.kind === 'item' ? byId.get(c.id) : undefined
+                  return (
+                    <li key={c.id}>
+                      <button onClick={() => setSelected(c.id)} title="Go to this star" data-type={c.kind === 'item' ? (c.itemType ?? 'note') : c.kind}>
+                        <i className="type-bar" aria-hidden="true" />
+                        <span className="insp-link-text">
+                          <span className="insp-link-title">{c.label}</span>
+                          <small className="muted">{ci ? previewText(ci.content, 70) || ci.folder : c.kind === 'ghost' ? 'Not written yet' : c.kind}</small>
+                        </span>
+                        <span className="insp-link-meta mono"><b>{c.degree}</b><small>links</small></span>
+                      </button>
+                    </li>
+                  )
+                })}
               </ul>
-              {connections.length > MAX_CONNECTIONS && <p className="muted small">and {connections.length - MAX_CONNECTIONS} more</p>}
             </>
           )}
-          <div className="graph-card-actions">
-            <button className="btn primary" onClick={() => open(node)}>
-              {node.kind === 'ghost' ? 'Create note' : node.kind === 'item' ? 'Open' : 'Show items'}
+          <div className="insp-cta">
+            <button className="btn primary" onClick={() => void open(node)}>
+              <Icon name={node.kind === 'ghost' ? 'plus' : 'arrow'} size={16} />
+              {node.kind === 'ghost' ? 'Create note' : node.kind === 'item' ? 'Open note' : 'Show items'}
             </button>
             {connections.length > 0 && (
               <button className={`btn ${localOnly ? 'on' : ''}`} onClick={() => setLocalOnly(!localOnly)} aria-pressed={localOnly} title="Show only this star and what sits within two connections">
-                <Icon name="target" size={15} /> {localOnly ? 'Show all' : 'Neighbourhood'}
+                <Icon name="target" size={15} /> {localOnly ? 'Show all' : 'Isolate'}
               </button>
             )}
-            <button className="icon-btn" onClick={() => { setSelected(null); setLocalOnly(false) }} aria-label="Close"><Icon name="x" size={15} /></button>
+            {connections.length > 0 && (
+              <button className="icon-btn btn-like" onClick={() => stepConnection()} aria-label="Next connection (Tab)" title="Next connection (Tab)"><Icon name="step" size={16} /></button>
+            )}
           </div>
         </aside>
       )}

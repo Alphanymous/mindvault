@@ -1,6 +1,6 @@
 import { classify } from '../core/classify'
 import type { Item } from '../core/types'
-import { newId } from './store'
+import { getState, replaceItemsFromSync } from './store'
 
 interface Seed {
   title: string
@@ -77,13 +77,21 @@ const SEEDS: Seed[] = [
   },
 ]
 
+/**
+ * Fixed id per sample note, so adding the samples again (or on a second device) replaces them instead of making
+ * a second copy that sync then spreads everywhere.
+ */
+export function sampleId(title: string): string {
+  return `sample-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50)}`
+}
+
 /** Insert a small connected demo vault. Returns items to be written by the caller. */
 export function sampleItems(): Item[] {
   const now = Date.now()
   return SEEDS.map((s, i) => {
     const suggestion = classify({ title: s.title, content: s.content, url: s.url, forcedType: s.type })
     return {
-      id: newId(),
+      id: sampleId(s.title),
       type: s.type ?? suggestion.type,
       title: s.title,
       content: s.content,
@@ -95,4 +103,12 @@ export function sampleItems(): Item[] {
       updatedAt: now - (SEEDS.length - i) * 3_600_000,
     }
   })
+}
+
+/** Add the sample notes that aren't here yet. Ones you kept (and edited) stay as they are. Returns how many were added. */
+export async function addSampleNotes(): Promise<number> {
+  const live = new Set(getState().items.filter((i) => !i.deleted).map((i) => i.id))
+  const missing = sampleItems().filter((i) => !live.has(i.id))
+  await replaceItemsFromSync(missing)
+  return missing.length
 }

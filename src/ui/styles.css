@@ -858,3 +858,20 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
   /* the phone search box is taller (16px text), so the atlas starts below it */
   .atlas { top: calc(124px + var(--safe-t)); }
 }
+
+/* Library grouped by topic, and Settings → Tidy up */
+.topic-sections { display: flex; flex-direction: column; gap: 28px; }
+.topic-section .section-head h2 { display: flex; align-items: center; gap: 8px; font-size: 17px; }
+.topic-section .section-head small { font-weight: 500; font-size: 13px; }
+.topic-section .subfolders { margin-bottom: 12px; }
+.see-all { font-size: 13.5px; color: var(--accent); text-decoration: none; }
+.tidy-list { display: flex; flex-direction: column; gap: 12px; margin: 12px 0 16px; }
+.tidy-row { align-items: flex-start; }
+.tidy-row .track { margin-top: 2px; }
+.tidy-row small { display: block; margin-top: 2px; line-height: 1.4; }
+@media (max-width: 820px) {
+  /* one swipeable line per filter row instead of several wrapped rows of chips */
+  .lib-filters { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-block: 7px; margin-inline: -16px; padding-inline: 16px; }
+  .lib-filters::-webkit-scrollbar { display: none; }
+  .lib-filters > * { flex: none; }
+}

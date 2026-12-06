@@ -1,19 +1,28 @@
 import { Fragment, useMemo, type ReactNode } from 'react'
 import { applyCollection, BUILTIN_COLLECTIONS } from '../core/collections'
-import { buildGraph } from '../core/links'
+import { buildRegions } from '../core/clusters'
+import { previewText } from '../core/graphQuery'
+import { buildGraph, type LinkIndex } from '../core/links'
+import { linkCount, vaultPulse } from '../core/vaultPulse'
 import type { GraphNode, Item } from '../core/types'
-import { replaceItemsFromSync, useAppState } from '../data/store'
+import { useAppState } from '../data/store'
 import { useUsage } from '../data/usage'
-import { sampleItems } from '../data/sample'
+import { addSampleNotes } from '../data/sample'
 import { newNote, newPrompt } from './commands'
 import { GraphCanvas } from './GraphCanvas'
 import { Icon } from './Icon'
 import { go, href } from './router'
 import { quickCopyPrompt, rankPrompts } from './promptActions'
 import { toast } from './toast'
-import { TYPE_META, sortByRecent, timeAgo } from './util'
+import { TYPE_META, hostOf, sortByRecent, timeAgo } from './util'
 
 const ROWS = 5
+/** Recent capture cards on the dashboard. */
+const CARDS = 4
+/** Links and tags shown on a capture card. */
+const CARD_CHIPS = 2
+/** Region chips above the graph preview. */
+const REGIONS = 8
 const FRESH = BUILTIN_COLLECTIONS.find((c) => c.id === 'new')!
 
 function greeting(): string {
@@ -34,6 +43,9 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
   const prompts = rankPrompts(live, usage.prompts).slice(0, ROWS)
   const pinned = sortByRecent(live.filter((i) => i.pinned)).slice(0, 8)
   const galaxy = useMemo(() => buildGraph(live, { showTags: false, showFolders: true, showGhosts: false, hideOrphans: false }), [live])
+  const pulse = useMemo(() => vaultPulse(live), [live])
+  const regions = useMemo(() => buildRegions(galaxy.nodes).sort((a, b) => b.count - a.count).slice(0, REGIONS), [galaxy])
+  const starCount = galaxy.nodes.filter((n) => n.kind !== 'folder').length
 
   const copy = async (p: Item) => {
     const r = await quickCopyPrompt(p)
@@ -55,7 +67,7 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
           <p>Capture a link, a PDF or a prompt and it files itself. Or look around with a few sample notes.</p>
           <div className="row">
             <button className="btn primary" onClick={onCapture}><Icon name="plus" size={16} /> Capture something</button>
-            <button className="btn" onClick={async () => { await replaceItemsFromSync(sampleItems()); toast('Sample notes added') }}>Add sample notes</button>
+            <button className="btn" onClick={async () => { const n = await addSampleNotes(); toast(n ? 'Sample notes added' : 'The sample notes are already here') }}>Add sample notes</button>
           </div>
         </div>
       </div>
@@ -66,10 +78,20 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
     .map((t) => ({ t, n: live.filter((i) => i.type === t).length }))
     .filter((c) => c.n > 0)
 
+  const lonely = pulse.unlinked[0]
+
   return (
     <div className="page home">
       <header className="home-hero">
-        <h1><span className="grad-text">{greeting()}</span></h1>
+        <div className="home-title-row">
+          <div>
+            <p className="eyebrow">{greeting()}</p>
+            <h1>Your vault</h1>
+          </div>
+          <span className="linked-pill mono" title="Notes with at least one link">
+            <i className="live-dot" aria-hidden="true" /> {pulse.linkedPct}% linked
+          </span>
+        </div>
         <p className="sub">
           {counts.map((c, i) => (
             <Fragment key={c.t}>
@@ -91,6 +113,17 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
         </div>
       </header>
 
+      <div className="stat-grid">
+        <Stat label="Items" icon="cluster" value={pulse.notes} href={href({ name: 'library' })}
+          note={pulse.addedThisWeek ? <em className="up">+{pulse.addedThisWeek} this week</em> : 'none new this week'} />
+        <Stat label="Connections" icon="link" value={pulse.links} href={href({ name: 'graph' })}
+          note={`${pulse.avgLinks} per note`} />
+        <Stat label="Captured today" icon="bolt" value={pulse.capturedToday} href={href({ name: 'library', c: 'this-week' })}
+          note={pulse.capturedToday === 1 ? 'item' : 'items'} />
+        <Stat label="Unlinked" icon="pulse" value={pulse.unlinked.length} href={lonely ? href({ name: 'item', id: lonely.id }) : href({ name: 'graph' })}
+          note={pulse.unlinked.length ? 'notes on their own' : <em className="up">all linked</em>} />
+      </div>
+
       {pinned.length > 0 && (
         <div className="pin-row" aria-label="Pinned">
           {pinned.map((i) => (
@@ -101,19 +134,54 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
         </div>
       )}
 
-      <div className="home-grid">
-        <Panel title={fresh.length ? 'New' : 'Latest'} icon="bolt" more={fresh.length ? href({ name: 'library', c: 'new' }) : href({ name: 'library' })} count={fresh.length || undefined}>
-          <Rows items={latest.slice(0, ROWS)} />
-        </Panel>
+      {regions.length > 1 && (
+        <nav className="home-regions" aria-label="Regions">
+          <a className="region-chip on" href={href({ name: 'library' })}><i className="all" /> All <small className="mono">{starCount}</small></a>
+          {regions.map((r) => (
+            <a key={r.name} className="region-chip" href={href({ name: 'library', folder: r.name })}>
+              <i style={{ background: r.css, boxShadow: `0 0 8px ${r.css}` }} /> {r.name} <small className="mono">{r.count}</small>
+            </a>
+          ))}
+        </nav>
+      )}
 
+      <section className="panel galaxy-panel">
+        <GraphCanvas data={galaxy} selectedId={null} onSelect={() => {}} onOpen={openNode} compact />
+        <span className="galaxy-hud glass mono"><Icon name="graph" size={13} /> {starCount} stars · {pulse.links} links</span>
+        <a className="galaxy-cta" href={href({ name: 'graph' })}><Icon name="cube" size={15} /> Explore in 3D</a>
+      </section>
+
+      {lonely && (
+        <section className="pulse-card">
+          <div className="pulse-head">
+            <span className="pulse-icon" aria-hidden="true"><Icon name="pulse" size={17} /></span>
+            <div>
+              <p className="eyebrow">Vault pulse</p>
+              <b>{pulse.unlinked.length === 1 ? '1 note has' : `${pulse.unlinked.length} notes have`} no links yet</b>
+            </div>
+          </div>
+          <div className="pulse-row">
+            <i className="dot red" aria-hidden="true" />
+            <span>Start with <q>{lonely.title}</q>: add a [[link]] to a related note.</span>
+            <a className="btn primary small" href={href({ name: 'item', id: lonely.id })}>Link it <Icon name="link" size={14} /></a>
+          </div>
+        </section>
+      )}
+
+      <section className="captures">
+        <div className="section-head">
+          <h2>Recent captures {fresh.length ? <em className="badge">{fresh.length} new</em> : null}</h2>
+          <a className="link-btn small" href={fresh.length ? href({ name: 'library', c: 'new' }) : href({ name: 'library' })}>See all <Icon name="chevron" size={13} /></a>
+        </div>
+        <div className="capture-grid">
+          {latest.slice(0, CARDS).map((i) => <CaptureCard key={i.id} item={i} index={pulse.index} byId={byId} />)}
+        </div>
+      </section>
+
+      <div className="home-grid">
         <Panel title="Jump back in" icon="clock" more={href({ name: 'library' })}>
           {recent.length ? <Rows items={recent} /> : <p className="muted small panel-empty">Items you open show up here.</p>}
         </Panel>
-
-        <section className="panel galaxy-panel">
-          <GraphCanvas data={galaxy} selectedId={null} onSelect={() => {}} onOpen={openNode} compact />
-          <a className="galaxy-cta" href={href({ name: 'graph' })}><Icon name="graph" size={15} /> Open the graph</a>
-        </section>
 
         <Panel title="Prompts" icon="prompt" more={href({ name: 'prompts' })}>
           {prompts.length ? (
@@ -133,6 +201,40 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
         </Panel>
       </div>
     </div>
+  )
+}
+
+function Stat({ label, icon, value, note, href: to }: { label: string; icon: string; value: number; note: ReactNode; href: string }) {
+  return (
+    <a className="stat-tile" href={to}>
+      <span className="stat-label">{label} <Icon name={icon} size={15} /></span>
+      <span className="stat-value mono">{value.toLocaleString()}</span>
+      <span className="stat-note">{note}</span>
+    </a>
+  )
+}
+
+function CaptureCard({ item, index, byId }: { item: Item; index: LinkIndex; byId: Map<string, Item> }) {
+  const source = item.url ? hostOf(item.url) : item.folder.split('/')[0] || TYPE_META[item.type].label
+  const links = (index.outgoing.get(item.id) ?? []).map((id) => byId.get(id)?.title).filter((t): t is string => !!t).slice(0, CARD_CHIPS)
+  const n = linkCount(index, item.id)
+  const text = item.content.trim() ? previewText(item.content, 140) : ''
+  return (
+    <a className="capture-card" href={href({ name: 'item', id: item.id })} data-type={item.type}>
+      <span className="cc-top">
+        <span className="cc-src"><Icon name={TYPE_META[item.type].icon} size={14} /> {TYPE_META[item.type].label} · {source}</span>
+        <time className="mono">{timeAgo(item.createdAt)}</time>
+      </span>
+      <span className="cc-title">{item.title}</span>
+      {text && <span className="cc-excerpt">“{text}”</span>}
+      {(links.length > 0 || item.tags.length > 0 || n > 0) && (
+        <span className="cc-foot">
+          {links.map((t) => <span key={t} className="cc-chip mono">[[{t}]]</span>)}
+          {item.tags.slice(0, CARD_CHIPS).map((t) => <span key={t} className="cc-chip tag mono">#{t}</span>)}
+          {n > 0 && <span className="cc-links mono"><Icon name="link" size={13} /> {n}</span>}
+        </span>
+      )}
+    </a>
   )
 }
 

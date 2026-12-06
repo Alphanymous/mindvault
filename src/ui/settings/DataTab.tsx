@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import type { Item } from '../../core/types'
+import { buildBackup, restoreBackup, saveTextFile } from '../../data/backup'
 import { itemsDb } from '../../data/db'
-import { sampleItems } from '../../data/sample'
-import { liveItems, replaceItemsFromSync, useAppState } from '../../data/store'
+import { addSampleNotes } from '../../data/sample'
+import { useAppState } from '../../data/store'
 import { Icon } from '../Icon'
 import { toast } from '../toast'
 import { formatBytes } from '../util'
 import { Section } from './parts'
+import { TidyCard } from './TidyCard'
 
 export function DataTab() {
   const { items } = useAppState()
@@ -19,24 +20,33 @@ export function DataTab() {
 
   const counts = (['note', 'pdf', 'web', 'prompt', 'file'] as const).map((t) => [t, live.filter((i) => i.type === t).length] as const)
 
-  const exportJson = () => {
-    const blob = new Blob([JSON.stringify({ version: 1, items: liveItems() }, null, 2)], { type: 'application/json' })
-    const a = document.createElement('a')
-    a.href = URL.createObjectURL(blob)
-    a.download = `mindvault-backup-${new Date().toISOString().slice(0, 10)}.json`
-    a.click()
-    setTimeout(() => URL.revokeObjectURL(a.href), 10_000)
+  const [busy, setBusy] = useState<'export' | 'import' | null>(null)
+
+  const exportJson = async () => {
+    setBusy('export')
+    try {
+      const b = await buildBackup()
+      const saved = await saveTextFile(`mindvault-backup-${new Date().toISOString().slice(0, 10)}.json`, 'application/json', b.text)
+      if (!saved) return
+      const files = b.blobs ? ` and ${b.blobs} picture${b.blobs === 1 ? '' : 's'} or file${b.blobs === 1 ? '' : 's'}` : ''
+      const left = b.skippedBlobs ? ` ${b.skippedBlobs} large file${b.skippedBlobs === 1 ? ' was' : 's were'} left out (sync keeps them).` : ''
+      toast(`Backup saved: ${b.items} items${files}.${left}`, b.skippedBlobs ? 'warn' : 'ok')
+    } catch (e) {
+      toast(e instanceof Error ? e.message : 'Export failed', 'error')
+    } finally {
+      setBusy(null)
+    }
   }
 
   const importJson = async (file?: File) => {
     if (!file) return
+    setBusy('import')
     try {
-      const data = JSON.parse(await file.text()) as { items?: Item[] }
-      if (!Array.isArray(data.items)) throw new Error('That file is not a Mindvault backup.')
-      await replaceItemsFromSync(data.items.filter((i) => i && i.id && i.title !== undefined))
-      toast(`Imported ${data.items.length} items`)
+      toast(await restoreBackup(await file.text()))
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Import failed', 'error')
+    } finally {
+      setBusy(null)
     }
   }
 
@@ -57,19 +67,21 @@ export function DataTab() {
         </p>
       </Section>
 
+      <TidyCard />
+
       <Section icon="download" title="Backup and restore">
-        <p className="muted">A backup holds your notes, prompts, links and extracted PDF text. PDF original files are kept by sync, not in this file.</p>
+        <p className="muted">A backup holds your notes, prompts, links, pictures and files (up to 40 MB of files; larger ones stay with sync). Importing brings back missing and deleted items and never overwrites an edit made after the backup.</p>
         <div className="row">
-          <button className="btn" onClick={exportJson}><Icon name="download" size={16} /> Export backup</button>
-          <button className="btn" onClick={() => importRef.current?.click()}><Icon name="upload" size={16} /> Import backup</button>
-          <input ref={importRef} type="file" accept="application/json" hidden onChange={(e) => { void importJson(e.target.files?.[0]); e.target.value = '' }} />
+          <button className="btn" disabled={!!busy} onClick={() => void exportJson()}><Icon name="download" size={16} /> {busy === 'export' ? 'Saving…' : 'Export backup'}</button>
+          <button className="btn" disabled={!!busy} onClick={() => importRef.current?.click()}><Icon name="upload" size={16} /> {busy === 'import' ? 'Restoring…' : 'Import backup'}</button>
+          <input ref={importRef} type="file" accept="application/json,.json,text/plain,application/octet-stream" hidden onChange={(e) => { void importJson(e.target.files?.[0]); e.target.value = '' }} />
         </div>
       </Section>
 
       <Section icon="sparkle" title="Try it out">
         <p className="muted">Adds a small connected set of notes, prompts and a web clip so you can see the graph, search and prompt shelf working.</p>
         <div className="row">
-          <button className="btn" onClick={async () => { await replaceItemsFromSync(sampleItems()); toast('Sample notes added') }}>Add sample notes</button>
+          <button className="btn" onClick={async () => { const n = await addSampleNotes(); toast(n ? 'Sample notes added' : 'The sample notes are already here') }}>Add sample notes</button>
         </div>
       </Section>
 

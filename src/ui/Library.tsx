@@ -11,6 +11,69 @@ import { TYPE_META, hostOf, timeAgo } from './util'
 
 type LibraryRoute = Extract<Route, { name: 'library' }>
 
+const MAX_TAG_CHIPS = 8
+/** Items shown per topic in the grouped Library view before "See all". */
+const ITEMS_PER_TOPIC = 6
+
+interface TopicGroup {
+  name: string
+  items: Item[]
+  subfolders: Map<string, number>
+}
+
+/** Group items by top-level folder (topic), biggest topic first; pinned items get their own group on top. */
+export function groupByTopic(items: Item[]): TopicGroup[] {
+  const groups = new Map<string, TopicGroup>()
+  for (const it of items) {
+    const [top, sub] = it.folder.split('/')
+    const name = top || 'Unfiled'
+    const g = groups.get(name) ?? { name, items: [], subfolders: new Map<string, number>() }
+    g.items.push(it)
+    if (sub) g.subfolders.set(sub, (g.subfolders.get(sub) ?? 0) + 1)
+    groups.set(name, g)
+  }
+  return [...groups.values()].sort((a, b) => Number(a.name === 'Unfiled') - Number(b.name === 'Unfiled') || b.items.length - a.items.length)
+}
+
+function TopicSections({ items }: { items: Item[] }) {
+  const pinned = items.filter((i) => i.pinned)
+  const groups = groupByTopic(items)
+  return (
+    <div className="topic-sections">
+      {pinned.length > 0 && (
+        <section className="topic-section">
+          <header className="section-head">
+            <h2><Icon name="sparkle" size={16} /> Pinned <small className="muted">{pinned.length}</small></h2>
+            {pinned.length > ITEMS_PER_TOPIC && <a className="see-all" href={href({ name: 'library', c: 'pinned' })}>See all</a>}
+          </header>
+          <ul className="grid">{pinned.slice(0, ITEMS_PER_TOPIC).map((it) => <LibraryCard key={it.id} item={it} />)}</ul>
+        </section>
+      )}
+      {groups.map((g) => {
+        const folderLink = g.name === 'Unfiled' ? undefined : href({ name: 'library', folder: g.name })
+        return (
+          <section key={g.name} className="topic-section">
+            <header className="section-head">
+              <h2><Icon name="folder" size={16} /> {g.name} <small className="muted">{g.items.length}</small></h2>
+              {folderLink && g.items.length > ITEMS_PER_TOPIC && <a className="see-all" href={folderLink}>See all</a>}
+            </header>
+            {/* A single subfolder holding the whole topic would only repeat the heading. */}
+            {g.subfolders.size > 0 && !(g.subfolders.size === 1 && [...g.subfolders.values()][0] === g.items.length) && (
+              <div className="filters lib-filters subfolders">
+                {[...g.subfolders.entries()].sort((a, b) => b[1] - a[1]).map(([sub, n]) => (
+                  <a key={sub} className="chip" href={href({ name: 'library', folder: `${g.name}/${sub}` })}>{sub} <small>{n}</small></a>
+                ))}
+              </div>
+            )}
+            {/* Unfiled has no folder page to link to, so it lists everything. */}
+            <ul className="grid">{(folderLink ? g.items.slice(0, ITEMS_PER_TOPIC) : g.items).map((it) => <LibraryCard key={it.id} item={it} />)}</ul>
+          </section>
+        )
+      })}
+    </div>
+  )
+}
+
 export function Library({ route }: { route: LibraryRoute }) {
   const { items, tags } = useAppState()
   const usage = useUsage()
@@ -31,7 +94,9 @@ export function Library({ route }: { route: LibraryRoute }) {
     return list.sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned))
   }, [items, query, usage.seen])
 
-  const topTags = [...tags.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12)
+  // Only tags that tie several items together; one-off tags are noise in a filter row.
+  const topTags = [...tags.entries()].filter(([, n]) => n > 1).sort((a, b) => b[1] - a[1]).slice(0, MAX_TAG_CHIPS)
+  const unfiltered = isEmptyQuery(query) && !collection
   // topics = top-level folders; they replace the old folder tree
   const topics = useMemo(() => {
     const counts = new Map<string, number>()
@@ -101,7 +166,7 @@ export function Library({ route }: { route: LibraryRoute }) {
         </div>
       </header>
 
-      <div className="filters">
+      <div className="filters lib-filters">
         <a className={`pill ${!route.type ? 'on' : ''}`} href={href({ ...route, type: undefined })}>All</a>
         {(Object.keys(TYPE_META) as ItemType[]).map((t) => (
           <a key={t} className={`pill ${route.type === t ? 'on' : ''}`} href={href({ ...route, type: t })}>
@@ -110,7 +175,7 @@ export function Library({ route }: { route: LibraryRoute }) {
         ))}
       </div>
       {topics.length > 1 && (
-        <div className="filters topic-row" aria-label="Topics">
+        <div className="filters lib-filters topic-row" aria-label="Topics">
           {topics.map(([t, n]) => {
             const on = route.folder === t || !!route.folder?.startsWith(t + '/')
             return (
@@ -122,7 +187,7 @@ export function Library({ route }: { route: LibraryRoute }) {
         </div>
       )}
       {topTags.length > 0 && (
-        <div className="filters tagrow">
+        <div className="filters lib-filters tagrow">
           {route.tag && <a className="chip on" href={href({ ...route, tag: undefined })}>#{route.tag} ✕</a>}
           {topTags.filter(([t]) => t !== route.tag).map(([t, n]) => (
             <a key={t} className="chip" href={href({ ...route, tag: t })}>#{t} <small>{n}</small></a>
@@ -135,6 +200,8 @@ export function Library({ route }: { route: LibraryRoute }) {
           <h2>Nothing here yet</h2>
           <p>{collection ? 'Nothing matches this collection right now.' : 'Everything you capture is filed here automatically.'}</p>
         </div>
+      ) : unfiltered ? (
+        <TopicSections items={filtered} />
       ) : (
         <ul className="grid">
           {filtered.map((it) => <LibraryCard key={it.id} item={it} />)}

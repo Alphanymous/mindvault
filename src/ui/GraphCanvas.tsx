@@ -15,6 +15,7 @@ import {
   pick,
   place,
   placePoint,
+  MAX_PITCH,
   regionDepth,
   sizeOf,
   swayAngle,
@@ -67,9 +68,18 @@ interface Props {
   compact?: boolean
   /** Ids that match the search: they stay bright, everything else dims. Null when not searching. */
   highlight?: Set<string> | null
-  /** Cloud (default) or Atlas: orbs per region on a ring around a golden cloud. */
-  view?: 'cloud' | 'atlas'
+  /** Cloud (default), Atlas (orbs per region on a ring) or Space (the cloud in 3D: drag to orbit, it turns by itself). */
+  view?: GraphViewKind
+  /** The note under the pointer changed (null when it left every note). */
+  onHover?(id: string | null): void
 }
+
+export type GraphViewKind = 'cloud' | 'atlas' | 'space'
+
+/** Space view: how far it leans back to start with, how fast it turns by itself and how a drag turns it. */
+const SPACE_PITCH = -0.38
+const SPACE_SPIN = 0.16
+const ORBIT_PER_PX = 0.0085
 
 const RIPPLE_MS = 1100
 const TAP_MS = 380
@@ -79,7 +89,7 @@ const LIVE_TICKS = 2
 const DRAG_HEAT = 0.1
 const SIGNALS = 24
 /** Floating panels a label must never sit under, looked up in the page around the canvas. */
-const PANELS = '.graph-search-wrap, .atlas, .graph-settings, .graph-panel, .graph-card, .graph-zoom, .graph-options-btn, .galaxy-cta'
+const PANELS = '.graph-search-wrap, .graph-hud, .atlas, .graph-settings, .graph-panel, .graph-card, .graph-zoom, .graph-options-btn, .galaxy-cta, .graph-gizmo'
 /** The phone's bottom tab bar, a panel only where it lies over the canvas. */
 const TAB_BAR = '.tabbar'
 /** Clearance around panels; also covers the card's 8 px pop-in offset while it animates. */
@@ -128,6 +138,12 @@ interface Scene {
   settledReported: boolean
   /** Screen positions are current for this layout (false until its first frame is drawn). */
   drawn: boolean
+  /** Space view: the turn around the vertical axis, the tilt, and the tilt it is easing towards. */
+  yaw: number
+  pitch: number
+  pitchTo: number
+  /** Space view: someone is turning it by hand, so it doesn't turn by itself. */
+  orbiting: boolean
 }
 
 type DevWindow = Window & { __graphSettledAt?: number; __graphLabels?: PlacedLabel[]; __graphNodes?: () => { id: string; label: string; x: number; y: number; r: number }[] }
@@ -140,17 +156,21 @@ function emptyScene(): Scene {
     highlight: null, selectedId: undefined, selected: -1, hover: -1,
     view: { x: 0, y: 0, scale: 1 }, fitScale: 1, autoFit: true, fitted: false, flight: null,
     spin: true, amp: 0, reveal: null, ripple: null, signals: [], settledReported: false, drawn: false,
+    yaw: 0, pitch: 0, pitchTo: 0, orbiting: false,
   }
 }
 
-export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({ data, selectedId, onSelect, onOpen, compact, highlight, view = 'cloud' }, ref) {
+export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({ data, selectedId, onSelect, onOpen, compact, highlight, view = 'cloud', onHover }, ref) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
+  /** Space view's axis marker: three lines and a yaw / pitch read-out, updated by the frame loop without React. */
+  const gizmoRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<Scene>(emptyScene())
   const sizeRef = useRef({ w: 300, h: 300, dpr: 1 })
   const paletteRef = useRef<Palette | null>(null)
-  const propsRef = useRef({ onSelect, onOpen, compact: !!compact, selectedId, highlight, view })
-  propsRef.current = { onSelect, onOpen, compact: !!compact, selectedId, highlight, view }
+  const propsRef = useRef({ onSelect, onOpen, onHover, compact: !!compact, selectedId, highlight, view })
+  propsRef.current = { onSelect, onOpen, onHover, compact: !!compact, selectedId, highlight, view }
+  const isSpace = () => propsRef.current.view === 'space' && !propsRef.current.compact
   /** The Atlas scene while view is 'atlas'; the frame loop and pointer input hand over to it. */
   const atlasRef = useRef<AtlasScene | null>(null)
   const calm = useRef(typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches).current
@@ -228,7 +248,9 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
   const fitTarget = (): View => {
     const sc = sceneRef.current
     const frame = fitFrame()
-    const v = fitView(sc.layout.nodes, sc.looks, cloudStats(sc.layout.nodes), frame, sc.spin && ambientOn())
+    const v = isSpace()
+      ? fitView(sc.layout.nodes, sc.looks, cloudStats(sc.layout.nodes), frame, false, 0.1, { pitch: sc.pitchTo })
+      : fitView(sc.layout.nodes, sc.looks, cloudStats(sc.layout.nodes), frame, sc.spin && ambientOn())
     if (sc.layout.nodes.length) sc.fitScale = v.scale
     return v
   }
@@ -313,7 +335,8 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       const c = sc.layout.regionCentres().get(name)
       if (!c) return
       const { w, h } = sizeRef.current
-      const at = placePoint(c.x, c.y, regionDepth(name), sc.stats, sc.view, sc.angle, sc.amp)
+      const space = isSpace()
+      const at = placePoint(c.x, c.y, regionDepth(name), sc.stats, sc.view, sc.angle, space ? 1 : sc.amp, undefined, space ? sc.pitch : 0)
       const { max } = scaleLimits()
       const scale = Math.max(sc.fitScale, Math.min(max, (Math.min(w, h) * 0.8) / (2.4 * Math.max(20, c.radius))))
       flyTo(centreOn(at.x, at.y, sc.view, w, h, scale))
@@ -378,7 +401,8 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     })
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-palette'] })
     // Panels opening, closing or moving: labels must keep clear of them.
-    const page = wrap.parentElement ?? wrap
+    // The graph page holds the floating panels; the canvas may sit one level down, inside its stage.
+    const page = wrap.closest('.graph-page') ?? wrap.parentElement ?? wrap
     const panels = new MutationObserver(() => kick(true))
     panels.observe(page, { childList: true, subtree: true, attributes: true, attributeFilter: ['class'] })
     const io = new IntersectionObserver((e) => {
@@ -486,8 +510,22 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         if (import.meta.env.DEV) (window as DevWindow).__graphSettledAt = performance.now()
       }
 
+      const space = isSpace()
+      if (space) {
+        // Space: the tilt eases to where it is going; the cloud turns by itself unless held, or a star is selected
+        // (so flying to it, or reading its card, isn't chased by the turn).
+        if (sc.pitch !== sc.pitchTo) {
+          const d = sc.pitchTo - sc.pitch
+          sc.pitch = calm || Math.abs(d) < 0.002 ? sc.pitchTo : sc.pitch + d * Math.min(1, dt * 5)
+          busy = dirty = true
+        }
+        if (sc.spin && !sc.orbiting && sc.selected < 0 && !calm) {
+          sc.yaw = (sc.yaw + dt * SPACE_SPIN) % (Math.PI * 2)
+          busy = dirty = true
+        }
+      }
       // The sway fades in and out instead of jumping when it is switched.
-      const swayTo = sc.spin && ambient ? 1 : 0
+      const swayTo = sc.spin && ambient && !space ? 1 : 0
       if (sc.amp !== swayTo) {
         sc.amp = swayTo > sc.amp ? Math.min(1, sc.amp + dt * 0.8) : Math.max(0, sc.amp - dt * 0.8)
         busy = dirty = true
@@ -548,6 +586,33 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       flyTo(centreOn(x, y, sc.view, w, h, scale))
     }
 
+    /** The axis marker in the Space view: where x, y and z point after the turn and tilt, and the angles in degrees. */
+    let gizmoKey = ''
+    function updateGizmo(space: boolean, yaw: number, pitch: number) {
+      const el = gizmoRef.current
+      if (!el) return
+      const key = space ? `${Math.round((yaw * 180) / Math.PI)}|${Math.round((pitch * 180) / Math.PI)}` : 'off'
+      if (key === gizmoKey) return
+      gizmoKey = key
+      el.hidden = !space
+      if (!space) return
+      const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch)
+      // Same maths as cloudGeometry's turn: x' = x cos + z sin; y' = y cos(p) - (z cos - x sin) sin(p)
+      const axis = (x: number, y: number, z: number) => {
+        const across = x * cy + z * sy, turned = -x * sy + z * cy
+        return [across * 15, (y * cp - turned * sp) * 15]
+      }
+      const ends = { x: axis(1, 0, 0), y: axis(0, -1, 0), z: axis(0, 0, 1) }
+      for (const [k, [ex, ey]] of Object.entries(ends)) {
+        const line = el.querySelector<SVGLineElement>(`line.${k}`)
+        line?.setAttribute('x2', String(20 + ex))
+        line?.setAttribute('y2', String(20 + ey))
+      }
+      const read = el.querySelector('.gizmo-read')
+      const deg = (r: number) => `${Math.round((r * 180) / Math.PI)}°`
+      if (read) read.textContent = `YAW ${deg(((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI))} · PITCH ${deg(-pitch)}`
+    }
+
     function draw(now: number) {
       const sc = sceneRef.current
       const { w, h, dpr } = sizeRef.current
@@ -560,9 +625,14 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       const low = slowFrames > 8
       sc.drawn = true
       sc.stats = cloudStats(nodes)
-      sc.angle = swayAngle(t, sc.amp)
+      const space = isSpace()
+      // Space: perspective is always on (amp 1) and the turn is the orbit; otherwise the gentle sway.
+      const amp = space ? 1 : sc.amp
+      const pitch = space ? sc.pitch : 0
+      sc.angle = space ? sc.yaw : swayAngle(t, sc.amp)
       if (sc.placed.sx.length !== count) sc.placed = newPlaced(count)
-      place(nodes, sc.looks, sc.stats, sc.view, sc.angle, sc.amp, t, ambient, sc.placed)
+      place(nodes, sc.looks, sc.stats, sc.view, sc.angle, amp, t, ambient, sc.placed, pitch)
+      updateGizmo(space, sc.angle, pitch)
       const { sx, sy, f } = sc.placed
       const scale = sc.view.scale
       const zoom = scale / (sc.fitScale || 1)
@@ -586,7 +656,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         g.fillStyle = 'rgb(190,205,225)'
         const R = sc.stats.radius
         for (const d of dust) {
-          const p = placePoint(sc.stats.mx + Math.cos(d.angle) * d.r * R, sc.stats.my + Math.sin(d.angle) * d.r * R, d.zr, sc.stats, sc.view, sc.angle, sc.amp, dustPoint)
+          const p = placePoint(sc.stats.mx + Math.cos(d.angle) * d.r * R, sc.stats.my + Math.sin(d.angle) * d.r * R, d.zr, sc.stats, sc.view, sc.angle, amp, dustPoint, pitch)
           if (p.x < -4 || p.x > w + 4 || p.y < -4 || p.y > h + 4) continue
           g.globalAlpha = d.alpha
           const s = d.size * p.f
@@ -682,7 +752,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         for (let i = 0; i < count; i++) order.push(i)
       }
       // Far to near. Depth changes little between frames, so insertion sort on last frame's order is nearly O(n).
-      if (sc.amp > 0) {
+      if (amp > 0) {
         for (let k = 1; k < count; k++) {
           const v = order[k], fv = f[v]
           let j = k - 1
@@ -809,7 +879,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     // ---- pointer input: click selects, double-click opens, drag moves a node or pans, wheel and pinch zoom ----
     const pointers = new Map<number, { x: number; y: number }>()
     // `grab`: from the pointer to the dragged node's centre, so the node keeps the spot it was grabbed by.
-    let drag: { node: number; start: { x: number; y: number }; grab: { x: number; y: number }; view: View; moved: boolean } | null = null
+    let drag: { node: number; start: { x: number; y: number }; last: { x: number; y: number }; grab: { x: number; y: number }; view: View; moved: boolean } | null = null
     let pinch: { distance: number; scale: number } | null = null
     let lastTap = 0
     let lastTapNode = -2
@@ -832,11 +902,20 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       const [a, b] = [...pointers.values()]
       return { distance: Math.hypot(a.x - b.x, a.y - b.y), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }
     }
+    // Capture keeps a drag going outside the canvas. It throws if the pointer has already gone (a very quick tap),
+    // and losing it is harmless, so it must never stop the press from being handled.
+    const capture = (id: number) => {
+      try {
+        canvas.setPointerCapture?.(id)
+      } catch {
+        /* pointer already released */
+      }
+    }
     const atlasDown = (e: PointerEvent, atlas: AtlasScene) => {
       void atlas
       const p = local(e)
       pointers.set(e.pointerId, p)
-      canvas.setPointerCapture?.(e.pointerId)
+      capture(e.pointerId)
       if (pointers.size === 2 && !isCompact()) {
         apinch = fingers()
         adrag = null
@@ -860,6 +939,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         const over = atlas.pick(p.x, p.y)
         if (atlas.setHover(over)) {
           canvas.style.cursor = over ? 'pointer' : isCompact() ? 'default' : 'grab'
+          propsRef.current.onHover?.(over && over.kind !== 'orb' ? over.id : null)
           kick()
         }
         return
@@ -912,7 +992,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       if (atlas) return atlasDown(e, atlas)
       const p = local(e)
       pointers.set(e.pointerId, p)
-      canvas.setPointerCapture?.(e.pointerId)
+      capture(e.pointerId)
       const sc = sceneRef.current
       if (pointers.size === 2 && !isCompact()) {
         const [a, b] = [...pointers.values()]
@@ -923,8 +1003,9 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       }
       const node = e.button === 0 || e.pointerType === 'touch' ? hit(p, e.pointerType === 'touch') : -1
       const grab = node >= 0 ? { x: sc.placed.sx[node] - p.x, y: sc.placed.sy[node] - p.y } : { x: 0, y: 0 }
-      drag = { node, start: p, grab, view: { ...sc.view }, moved: false }
-      if (node >= 0 && !isCompact()) sc.layout.nodes[node].pinned = true
+      drag = { node, start: p, last: p, grab, view: { ...sc.view }, moved: false }
+      // Space: a drag turns the whole cloud, so no note is pinned to the pointer.
+      if (node >= 0 && !isCompact() && !isSpace()) sc.layout.nodes[node].pinned = true
     }
 
     const move = (e: PointerEvent) => {
@@ -944,12 +1025,24 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         if (over !== sc.hover) {
           sc.hover = over
           canvas.style.cursor = over >= 0 ? 'pointer' : isCompact() ? 'default' : 'grab'
+          propsRef.current.onHover?.(over >= 0 ? sc.layout.nodes[over].id : null)
           kick()
         }
         return
       }
       if (Math.hypot(p.x - drag.start.x, p.y - drag.start.y) > (e.pointerType === 'touch' ? 8 : 4)) drag.moved = true
       if (!drag.moved || isCompact()) return
+      if (isSpace()) {
+        // Turn around the vertical axis with sideways moves, tilt with up and down ones.
+        sc.orbiting = true
+        sc.flight = null
+        sc.yaw += (p.x - drag.last.x) * ORBIT_PER_PX
+        sc.pitchTo = sc.pitch = Math.max(-MAX_PITCH, Math.min(MAX_PITCH, sc.pitch - (p.y - drag.last.y) * ORBIT_PER_PX))
+        drag.last = p
+        canvas.style.cursor = 'grabbing'
+        kick()
+        return
+      }
       sc.autoFit = false
       sc.flight = null
       if (drag.node >= 0) {
@@ -974,6 +1067,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       const sc = sceneRef.current
       const d = drag
       drag = null
+      sc.orbiting = false
       if (d.node >= 0) sc.layout.nodes[d.node].pinned = false
       canvas.style.cursor = sc.hover >= 0 ? 'pointer' : isCompact() ? 'default' : 'grab'
       if (d.moved || e.type === 'pointercancel') return
@@ -1002,6 +1096,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       const sc = sceneRef.current
       if (sc.hover >= 0 && !drag) {
         sc.hover = -1
+        propsRef.current.onHover?.(null)
         kick()
       }
     }
@@ -1092,7 +1187,16 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     if (view !== 'atlas') {
       atlasRef.current = null
       const sc = sceneRef.current
-      if (sc.autoFit) sc.fitted = false
+      // Into Space: start from the sway's current turn and lean back smoothly; out of it, level off again.
+      if (view === 'space' && !compact) {
+        sc.yaw = sc.angle
+        sc.pitchTo = SPACE_PITCH
+      } else {
+        sc.pitch = sc.pitchTo = 0
+      }
+      sc.flight = null
+      sc.autoFit = true
+      sc.fitted = false
       kickRef.current(true)
       return
     }
@@ -1142,6 +1246,16 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
   return (
     <div ref={wrapRef} className="graph-wrap">
       <canvas ref={canvasRef} className="graph-canvas" style={{ touchAction: compact ? 'pan-y' : 'none', cursor: compact ? 'default' : 'grab' }} />
+      {!compact && (
+        <div ref={gizmoRef} className="graph-gizmo glass" hidden aria-hidden="true">
+          <svg width="40" height="40" viewBox="0 0 40 40">
+            <line className="x" x1="20" y1="20" x2="35" y2="20" />
+            <line className="y" x1="20" y1="20" x2="20" y2="5" />
+            <line className="z" x1="20" y1="20" x2="12" y2="28" />
+          </svg>
+          <span className="gizmo-read mono" />
+        </div>
+      )}
     </div>
   )
 })

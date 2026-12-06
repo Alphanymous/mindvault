@@ -1,3 +1,5 @@
+import { autoFormat } from '../core/autoFormat'
+import { KNOWN_EXT, SNIFF_EXT, sniffBytes } from '../core/sniff'
 import { firstHeading, parseFrontmatter, titleFromFileName } from '../core/markdown'
 import type { Item } from '../core/types'
 import { createItem } from '../data/store'
@@ -25,9 +27,10 @@ export async function captureText(raw: string, onStep?: (step: CaptureStep) => v
   const url = normalizeUrl(text)
   if (url) return captureUrl(url, undefined, onStep)
   onStep?.('save')
-  const fm = parseFrontmatter(text)
-  const title = typeof fm.data.title === 'string' ? fm.data.title : firstHeading(text)
-  return { item: await createItem({ title, content: text }) }
+  const content = autoFormat(text)
+  const fm = parseFrontmatter(content)
+  const title = typeof fm.data.title === 'string' ? fm.data.title : firstHeading(content)
+  return { item: await createItem({ title, content }) }
 }
 
 export async function captureUrl(url: string, titleHint?: string, onStep?: (step: CaptureStep) => void): Promise<CaptureResult> {
@@ -64,7 +67,17 @@ function hostTitle(url: string): string {
   }
 }
 
-export async function captureFile(file: File): Promise<CaptureResult> {
+/** A file with no usable name or type (shared from some apps, or saved without an extension) gets one from its bytes. */
+async function withKnownType(file: File): Promise<File> {
+  if (KNOWN_EXT.test(file.name) || (file.type && file.type !== 'application/octet-stream')) return file
+  const kind = sniffBytes(new Uint8Array(await file.slice(0, 4096).arrayBuffer()))
+  if (kind === 'binary') return file
+  const { ext, mime } = SNIFF_EXT[kind]
+  return new File([file], `${file.name || 'Untitled'}${ext}`, { type: mime, lastModified: file.lastModified })
+}
+
+export async function captureFile(picked: File): Promise<CaptureResult> {
+  const file = await withKnownType(picked)
   const name = file.name
   const lower = name.toLowerCase()
   try {
@@ -93,7 +106,10 @@ export async function captureFile(file: File): Promise<CaptureResult> {
       return { item, warning }
     }
     if (/\.(md|markdown|txt)$/.test(lower) || file.type.startsWith('text/')) {
-      const content = await file.text()
+      const raw = await file.text()
+      // Only plain text gets a Markdown shape. Markdown, CSV, HTML and code files are kept exactly as written.
+      const plain = lower.endsWith('.txt') || (!/\.(md|markdown)$/.test(lower) && file.type === 'text/plain')
+      const content = plain ? autoFormat(raw) : raw
       const fm = parseFrontmatter(content)
       const title = (typeof fm.data.title === 'string' && fm.data.title) || firstHeading(content) || titleFromFileName(name)
       return { item: await createItem({ title, content, fileName: name, mime: file.type || 'text/markdown', size: file.size }) }
@@ -119,7 +135,7 @@ export async function captureShared(input: SharedInput): Promise<CaptureResult> 
   const parsed = parseShared(input)
   if (!parsed) return { error: 'Nothing to save.' }
   if (parsed.kind === 'url') return captureUrl(parsed.url, parsed.title)
-  return { item: await createItem({ title: parsed.title, content: parsed.text }) }
+  return { item: await createItem({ title: parsed.title, content: autoFormat(parsed.text) }) }
 }
 
 /** A page sent from the desktop browser bookmarklet: already rendered, so no download is needed. */

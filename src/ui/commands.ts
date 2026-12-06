@@ -25,6 +25,27 @@ export async function newNote() {
   go({ name: 'item', id: it.id })
 }
 
+const creating = new Map<string, Promise<string>>()
+
+/**
+ * Open the note with this title, creating it only when none exists. Used by [[links]] and graph nodes for notes
+ * that don't exist yet: the note may have arrived by sync since the link was drawn, and a double tap must not
+ * make two notes with the same title.
+ */
+export async function openOrCreateNote(title: string) {
+  const key = title.trim().toLowerCase()
+  const existing = getState().items.find((i) => !i.deleted && i.title.trim().toLowerCase() === key)
+  if (existing) return go({ name: 'item', id: existing.id })
+  let pending = creating.get(key)
+  if (!pending) {
+    pending = createItem({ title: title.trim(), content: `# ${title.trim()}\n\n`, organized: true, type: 'note' })
+      .then((it) => it.id)
+      .finally(() => creating.delete(key))
+    creating.set(key, pending)
+  }
+  go({ name: 'item', id: await pending })
+}
+
 export async function newPrompt() {
   const it = await createItem({
     type: 'prompt',

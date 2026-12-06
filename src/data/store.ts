@@ -168,6 +168,22 @@ export async function updateItem(id: string, patch: Partial<Item>) {
   commit(items)
 }
 
+/** Apply edits to several items in one write (used by Tidy up). */
+export async function updateItems(patches: ReadonlyMap<string, Partial<Item>>) {
+  if (!patches.size) return
+  const now = Date.now()
+  const writes: Item[] = []
+  const items = state.items.map((i) => {
+    const patch = patches.get(i.id)
+    if (!patch || i.deleted) return i
+    const next = { ...i, ...patch, updatedAt: now }
+    writes.push(next)
+    return next
+  })
+  await itemsDb.putMany(writes)
+  commit(items)
+}
+
 export async function acceptSuggestion(id: string, override: Partial<Pick<Item, 'folder' | 'tags' | 'type'>> = {}) {
   const it = state.items.find((i) => i.id === id)
   if (!it?.suggestion) return
@@ -197,6 +213,16 @@ export async function deleteItem(id: string) {
   if (!it) return
   for (const ref of filesOnlyUsedBy(it)) await blobsDb.delete(ref)
   await updateItem(id, { deleted: true, content: '', blobId: undefined })
+}
+
+/** Soft delete several items in one write (Tidy up removing duplicates). Frees files no remaining item shows. */
+export async function deleteItems(ids: readonly string[]) {
+  const gone = new Set(ids)
+  const doomed = state.items.filter((i) => gone.has(i.id) && !i.deleted)
+  if (!doomed.length) return
+  const kept = new Set(state.items.filter((i) => !gone.has(i.id)).flatMap(blobRefs))
+  for (const ref of new Set(doomed.flatMap(blobRefs))) if (!kept.has(ref)) await blobsDb.delete(ref)
+  await updateItems(new Map(doomed.map((i) => [i.id, { deleted: true, content: '', blobId: undefined }])))
 }
 
 /**

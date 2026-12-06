@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CloudNode } from '../core/cloudLayout'
 import { hash01 } from '../core/hash'
-import { SWAY, cloudStats, fitView, lookOf, newPlaced, pick, place, sizeOf, unplace, type Frame } from './cloudGeometry'
+import { SWAY, cloudStats, fitView, lookOf, newPlaced, pick, place, placePoint, sizeOf, unplace, type Frame } from './cloudGeometry'
 
 function cloud(count: number, spreadX = 300, spreadY = 200): CloudNode[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -78,5 +78,25 @@ describe('projection', () => {
     const r = sizeOf(looks[7], 1, out.f[7])
     expect(pick(looks, out, 1, out.sx[7] + r + 2, out.sy[7], 4)).toBe(7)
     expect(pick(looks, out, 1, -10_000, -10_000, 8)).toBe(-1)
+  })
+})
+
+describe('placePoint tilt (3D Space)', () => {
+  const s = { mx: 0, my: 0, radius: 100 }
+  const view = { x: 0, y: 0, scale: 1 }
+
+  it('with no tilt gives exactly what it gave before tilt existed', () => {
+    const a = placePoint(40, -30, 0.5, s, view, 0.7, 1)
+    const b = placePoint(40, -30, 0.5, s, view, 0.7, 1, undefined, 0)
+    expect(b).toEqual(a)
+  })
+
+  it('tilting moves a point up or down the screen and keeps the centre fixed', () => {
+    const flat = placePoint(0, -60, 0.5, s, view, 0, 1, undefined, 0)
+    const tilted = placePoint(0, -60, 0.5, s, view, 0, 1, undefined, -0.4)
+    expect(tilted.y).not.toBeCloseTo(flat.y, 3)
+    const centre = placePoint(0, 0, 0, s, view, 0, 1, undefined, -0.4)
+    expect(centre.x).toBeCloseTo(0, 6)
+    expect(centre.y).toBeCloseTo(0, 6)
   })
 })
