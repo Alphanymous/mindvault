@@ -32,11 +32,13 @@ import { DEFAULT_DISPLAY, type GraphDisplay } from './graphSettings'
 import { createAtlasScene, type AtlasScene } from './graphAtlas'
 import { placeLabels, type PlacedLabel } from './graphLabels'
 import {
+  drawBrightSky,
   drawItemShape,
   drawLabelPill,
   drawRegionName,
   drawRipple,
   easeInOut,
+  flareSprite,
   glowSprite,
   hazeSprite,
   kindColor,
@@ -107,6 +109,13 @@ const LIVE_TICKS = 2
 /** How much a drag stirs the layout: neighbours follow, and a dropped note eases back instead of leaping. */
 const DRAG_HEAT = 0.1
 const SIGNALS = 24
+/** At most this many of the busiest stars wear a lens flare; more would wash the cloud out. */
+const FLARES = 18
+/** Points along a travelling pulse's tail, and how far apart they are (share of the line). */
+const COMET_TAIL = 5
+const COMET_GAP = 0.028
+/** Above this many lines, the soft glow pass under them is skipped to keep frames cheap. */
+const EDGE_GLOW_LIMIT = 2500
 /** Floating panels a label must never sit under, looked up in the page around the canvas. */
 const PANELS = '.graph-search-wrap, .graph-hud, .atlas, .graph-settings, .graph-panel, .graph-card, .graph-zoom, .graph-options-btn, .galaxy-cta, .graph-gizmo'
 /** The phone's bottom tab bar, a panel only where it lies over the canvas. */
@@ -167,7 +176,7 @@ interface Scene {
   hubDegree: number
 }
 
-type DevWindow = Window & { __graphSettledAt?: number; __graphLabels?: PlacedLabel[]; __graphNodes?: () => { id: string; label: string; x: number; y: number; r: number }[] }
+type DevWindow = Window & { __graphSettledAt?: number; __graphPerf?: { drawMs: number; slowFrames: number }; __graphLabels?: PlacedLabel[]; __graphNodes?: () => { id: string; label: string; x: number; y: number; r: number }[] }
 
 function emptyScene(): Scene {
   return {
@@ -595,6 +604,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         const spent = performance.now() - started
         drawMs = drawMs * 0.7 + spent * 0.3
         slowFrames = spent > 22 ? Math.min(30, slowFrames + 1) : Math.max(0, slowFrames - 1)
+        if (import.meta.env.DEV) (window as DevWindow).__graphPerf = { drawMs, slowFrames }
         dirty = false
         lastDraw = now
       }
@@ -678,6 +688,10 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       if (backdrop) g.drawImage(backdrop, 0, 0)
       else g.clearRect(0, 0, canvas.width, canvas.height)
       g.setTransform(dpr, 0, 0, dpr, 0, 0)
+      // foreground sky stars: flared, and twinkling unless motion is reduced
+      if (!low) drawBrightSky(g, sky, w, h, ambient ? t : null)
+      // Twinkle: every star breathes a little, each at its own pace (steady with reduced motion).
+      const twinkle = (i: number) => (ambient ? 0.8 + 0.2 * Math.sin(t * (1.1 + (i % 7) * 0.17) + ((i * 7.31) % 6.283)) : 1)
 
       const focus = sc.hover >= 0 ? sc.hover : sc.selected
       const near = focus >= 0 ? new Set([focus, ...sc.neighbours[focus]]) : null
@@ -747,14 +761,36 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
           if (!any) continue
           g.strokeStyle = stars && pass !== 2 ? STAR_LINK : grp.css
           if (pass === 2) {
-            g.globalAlpha = 0.9
+            // lit lines: a wide soft glow, the line itself, then light flowing along it towards the focus
+            g.globalAlpha = 0.22
+            g.lineWidth = width * 7
+            g.stroke()
+            g.globalAlpha = 0.95
             g.lineWidth = width * 2.2
+            g.stroke()
+            if (!calm) {
+              g.setLineDash([1.5, 9])
+              g.lineDashOffset = -t * 34
+              g.strokeStyle = 'rgba(255,255,255,0.95)'
+              g.lineWidth = width * 2.6
+              g.stroke()
+              g.setLineDash([])
+            }
           } else {
             const base = (grp.link ? (focus >= 0 ? 0.15 : 0.5) : focus >= 0 ? 0.05 : quiet) * (stars ? 0.7 : 1)
-            g.globalAlpha = pass === 1 ? base * 0.25 : base
+            const alpha = pass === 1 ? base * 0.25 : base
+            if (pass === 0 && !low && edgeCount < EDGE_GLOW_LIMIT) {
+              // a soft glow under each line, in the line's own colour, so the web reads as light
+              g.strokeStyle = grp.css
+              g.globalAlpha = alpha * (grp.link ? 0.4 : 0.28)
+              g.lineWidth = width * (grp.link ? 5 : 3.5)
+              g.stroke()
+              g.strokeStyle = stars ? STAR_LINK : grp.css
+            }
+            g.globalAlpha = alpha
             g.lineWidth = width * (grp.link ? 1.4 : 1)
+            g.stroke()
           }
-          g.stroke()
         }
       }
 
@@ -796,9 +832,21 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
           }
           const e = sc.layout.edges[s.edge]
           if (!e || (near && !(near.has(e.a) && near.has(e.b))) || (hl && !hl.has(e.a) && !hl.has(e.b))) return
-          const x = sx[e.a] + (sx[e.b] - sx[e.a]) * s.t, y = sy[e.a] + (sy[e.b] - sy[e.a]) * s.t
-          g.globalAlpha = 0.85 * Math.sin(Math.PI * s.t)
-          g.drawImage(glowSprite(sc.colors[e.a], 64), x - 4, y - 4, 8, 8)
+          // a comet: a bright head with a white-hot core and a fading tail behind it
+          const fade = Math.sin(Math.PI * s.t)
+          const col = sc.colors[e.a]
+          for (let k = COMET_TAIL; k >= 0; k--) {
+            const at = s.t - k * COMET_GAP
+            if (at < 0) continue
+            const x = sx[e.a] + (sx[e.b] - sx[e.a]) * at, y = sy[e.a] + (sy[e.b] - sy[e.a]) * at
+            const size = k === 0 ? 14 : 9 * (1 - k / (COMET_TAIL + 1))
+            g.globalAlpha = fade * (k === 0 ? 0.95 : 0.5 * (1 - k / (COMET_TAIL + 1)))
+            g.drawImage(glowSprite(col, 64), x - size / 2, y - size / 2, size, size)
+          }
+          const hx = sx[e.a] + (sx[e.b] - sx[e.a]) * s.t, hy = sy[e.a] + (sy[e.b] - sy[e.a]) * s.t
+          g.globalAlpha = fade
+          g.fillStyle = 'rgb(255,255,255)'
+          g.fillRect(hx - 0.9, hy - 0.9, 1.8, 1.8)
         })
       }
 
@@ -824,11 +872,36 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         if (lite && kind === 'item') continue
         const r = radius(i)
         if (!visibleNode(i, r) || (low && kind === 'item' && r < 3 && i !== focus)) continue
-        // Stars style: only hubs and the focus glow, faintly; everything else is a crisp dot.
-        if (stars && i !== focus && !hub(i)) continue
-        const halo = r * (kind === 'folder' ? 2.6 : 3.4) * (i === focus ? 1.4 : 1)
-        g.globalAlpha = (dimmed(i) ? 0.15 : 1) * (kind === 'tag' ? 0.5 : 0.8) * (stars ? 0.45 : 1)
+        // Stars style: every star gets a small bloom; hubs and the focus a full glow. The crisp dot is drawn on top.
+        const full = !stars || i === focus || hub(i)
+        if (!full && (low || kind !== 'item')) continue
+        const halo = full ? r * (kind === 'folder' ? 2.6 : 3.4) * (i === focus ? 1.5 : 1) : r * 2.4
+        g.globalAlpha = (dimmed(i) ? 0.15 : 1) * (kind === 'tag' ? 0.5 : 0.8) * (stars ? (full ? 0.6 : 0.4) : 1) * twinkle(i)
         g.drawImage(sc.sprites[i], sx[i] - halo, sy[i] - halo, halo * 2, halo * 2)
+      }
+      // lens flares on the busiest stars and the focus, turning slowly
+      if (!lite && !low) {
+        let shown = 0
+        const flare = (i: number) => {
+          const r = radius(i)
+          if (!visibleNode(i, r)) return
+          const big = i === focus || i === sc.selected
+          const size = r * (big ? 15 : 10) * (stars ? 1 : 0.85)
+          g.globalAlpha = (dimmed(i) ? 0.08 : big ? 0.95 : 0.6) * twinkle(i)
+          g.save()
+          g.translate(sx[i], sy[i])
+          if (!calm) g.rotate(t * 0.06 + ((i * 2.17) % 6.283))
+          g.drawImage(flareSprite(sc.colors[i]), -size / 2, -size / 2, size, size)
+          g.restore()
+        }
+        for (let k = 0; k < sc.ranked.length && shown < FLARES; k++) {
+          const i = sc.ranked[k]
+          if (i === focus || i === sc.selected || !hub(i)) continue
+          flare(i)
+          shown++
+        }
+        if (focus >= 0 && focus < count) flare(focus)
+        if (sc.selected >= 0 && sc.selected < count && sc.selected !== focus) flare(sc.selected)
       }
       g.globalCompositeOperation = 'source-over'
       for (const i of order) {
@@ -903,6 +976,28 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         g.beginPath()
         g.arc(sx[i], sy[i], Math.max(7, radius(i) * 1.7) + (calm ? 0 : Math.sin(t * 3) * 0.8), 0, Math.PI * 2)
         g.stroke()
+        // a targeting reticle: two arcs turning in opposite directions and four ticks
+        const ring = Math.max(13, radius(i) * 2.9)
+        const spin = calm ? 0 : t * 0.9
+        g.strokeStyle = sc.css[i]
+        g.globalAlpha = 0.85
+        g.lineWidth = 1.2
+        for (const [from, dir] of [[0, 1], [Math.PI, 1], [Math.PI / 2, -1], [-Math.PI / 2, -1]] as const) {
+          const r = dir > 0 ? ring : ring + 5
+          const a = from + spin * dir
+          g.beginPath()
+          g.arc(sx[i], sy[i], r, a - 0.55, a + 0.55)
+          g.stroke()
+        }
+        g.globalAlpha = 0.7
+        for (let k = 0; k < 4; k++) {
+          const a = (k * Math.PI) / 2 + Math.PI / 4 - spin * 0.5
+          g.beginPath()
+          g.moveTo(sx[i] + Math.cos(a) * (ring + 9), sy[i] + Math.sin(a) * (ring + 9))
+          g.lineTo(sx[i] + Math.cos(a) * (ring + 14), sy[i] + Math.sin(a) * (ring + 14))
+          g.stroke()
+        }
+        g.globalAlpha = 1
       }
       const rip = sc.ripple
       if (rip && rip.idx < count) {

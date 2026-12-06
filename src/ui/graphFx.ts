@@ -77,11 +77,74 @@ export function glowSprite(rgb: RGB, size = 128): HTMLCanvasElement {
   grad.addColorStop(0, `rgba(${mix(0.55)},0.95)`)
   grad.addColorStop(0.08, `rgba(${mix(0.3)},0.8)`)
   grad.addColorStop(0.25, `rgba(${r},${gr},${b},0.38)`)
-  grad.addColorStop(0.55, `rgba(${r},${gr},${b},0.09)`)
+  grad.addColorStop(0.55, `rgba(${r},${gr},${b},0.1)`)
+  // a long, faint bloom tail, so neighbouring stars bleed light into each other
+  grad.addColorStop(0.78, `rgba(${r},${gr},${b},0.035)`)
   grad.addColorStop(1, `rgba(${r},${gr},${b},0)`)
   g.fillStyle = grad
   g.fillRect(0, 0, size, size)
   glowCache.set(key, c)
+  return c
+}
+
+const flareCache = new Map<string, HTMLCanvasElement>()
+/**
+ * A lens flare for the brightest stars: four long diffraction spikes, four short diagonal ones, a thin
+ * horizontal streak and a faint ring, all in a white-hot version of the colour. Drawn once per colour.
+ */
+export function flareSprite(rgb: RGB, size = 256): HTMLCanvasElement {
+  const key = `${rgb.join(',')}:${size}`
+  const hit = flareCache.get(key)
+  if (hit) return hit
+  const c = document.createElement('canvas')
+  c.width = c.height = size
+  const g = c.getContext('2d')!
+  const h = size / 2
+  const hot = (k: number) => `${Math.round(rgb[0] + (255 - rgb[0]) * k)},${Math.round(rgb[1] + (255 - rgb[1]) * k)},${Math.round(rgb[2] + (255 - rgb[2]) * k)}`
+  g.globalCompositeOperation = 'lighter'
+  const spike = (angle: number, length: number, thick: number, alpha: number) => {
+    g.save()
+    g.translate(h, h)
+    g.rotate(angle)
+    const grad = g.createLinearGradient(0, 0, length, 0)
+    grad.addColorStop(0, `rgba(${hot(0.7)},${alpha})`)
+    grad.addColorStop(0.25, `rgba(${hot(0.35)},${alpha * 0.45})`)
+    grad.addColorStop(1, `rgba(${hot(0)},0)`)
+    g.fillStyle = grad
+    g.beginPath()
+    g.moveTo(0, -thick)
+    g.lineTo(length, 0)
+    g.lineTo(0, thick)
+    g.closePath()
+    g.fill()
+    g.restore()
+  }
+  for (let k = 0; k < 4; k++) spike((k * Math.PI) / 2, h * 0.98, size * 0.012, 0.95)
+  for (let k = 0; k < 4; k++) spike(Math.PI / 4 + (k * Math.PI) / 2, h * 0.42, size * 0.007, 0.45)
+  // anamorphic streak: a long, thin horizontal glow
+  g.save()
+  g.translate(h, h)
+  g.scale(1, 0.045)
+  const streak = g.createRadialGradient(0, 0, 0, 0, 0, h)
+  streak.addColorStop(0, `rgba(${hot(0.5)},0.55)`)
+  streak.addColorStop(1, `rgba(${hot(0)},0)`)
+  g.fillStyle = streak
+  g.fillRect(-h, -h, size, size)
+  g.restore()
+  // faint halo ring
+  g.strokeStyle = `rgba(${hot(0.3)},0.13)`
+  g.lineWidth = size * 0.008
+  g.beginPath()
+  g.arc(h, h, h * 0.3, 0, Math.PI * 2)
+  g.stroke()
+  // hot core
+  const core = g.createRadialGradient(h, h, 0, h, h, h * 0.16)
+  core.addColorStop(0, `rgba(255,255,255,0.95)`)
+  core.addColorStop(0.35, `rgba(${hot(0.5)},0.55)`)
+  core.addColorStop(1, `rgba(${hot(0)},0)`)
+  g.fillStyle = core
+  g.fillRect(0, 0, size, size)
+  flareCache.set(key, c)
   return c
 }
 
@@ -112,20 +175,52 @@ export interface Sky {
   size: number
   tint: RGB
   alpha: number
+  /** A few foreground stars are drawn every frame with a flare and a twinkle, not baked into the backdrop. */
+  bright: boolean
+  /** Twinkle phase and speed, for bright stars. */
+  phase: number
+  speed: number
 }
+
+/** Share of sky stars that get a flare. */
+const BRIGHT_SHARE = 0.035
 
 /** Distant background stars, fixed on the canvas. */
 export function makeSky(count: number): Sky[] {
   return Array.from({ length: count }, (_, i) => {
     const warm = hash01('sky' + i, 3)
+    const bright = hash01('sky' + i, 6) < BRIGHT_SHARE
     return {
       x: hash01('sky' + i, 1),
       y: hash01('sky' + i, 2),
-      size: 0.5 + Math.pow(hash01('sky' + i, 4), 3) * 1.4,
+      size: bright ? 1.2 + hash01('sky' + i, 4) * 1.6 : 0.5 + Math.pow(hash01('sky' + i, 4), 3) * 1.4,
       tint: warm < 0.18 ? [255, 205, 170] : warm > 0.82 ? [180, 210, 255] : [235, 240, 250],
-      alpha: 0.1 + hash01('sky' + i, 5) * 0.3,
+      alpha: bright ? 0.55 + hash01('sky' + i, 5) * 0.35 : 0.1 + hash01('sky' + i, 5) * 0.3,
+      bright,
+      phase: hash01('sky' + i, 7) * Math.PI * 2,
+      speed: 0.6 + hash01('sky' + i, 8) * 1.4,
     }
   })
+}
+
+/**
+ * The bright sky stars, each with a soft glow and a small flare that twinkles (steady when `t` is null,
+ * for reduced motion). Drawn every frame on top of the backdrop, with additive light.
+ */
+export function drawBrightSky(g: CanvasRenderingContext2D, sky: Sky[], w: number, h: number, t: number | null) {
+  g.globalCompositeOperation = 'lighter'
+  for (const s of sky) {
+    if (!s.bright) continue
+    const tw = t === null ? 1 : 0.55 + 0.45 * Math.pow(Math.sin(t * s.speed + s.phase) * 0.5 + 0.5, 2)
+    const x = s.x * w, y = s.y * h
+    const glow = s.size * 9
+    g.globalAlpha = s.alpha * 0.7 * tw
+    g.drawImage(glowSprite(s.tint, 64), x - glow / 2, y - glow / 2, glow, glow)
+    const flare = s.size * 16 * (0.75 + 0.25 * tw)
+    g.globalAlpha = s.alpha * tw
+    g.drawImage(flareSprite(s.tint, 128), x - flare / 2, y - flare / 2, flare, flare)
+  }
+  g.globalAlpha = 1
 }
 
 export interface Dust {
@@ -174,15 +269,71 @@ export function paintBackdrop(w: number, h: number, dpr: number, pal: Palette, s
   g.fillRect(0, 0, w, h)
   g.imageSmoothingEnabled = true
   g.imageSmoothingQuality = 'high'
-  g.globalAlpha = compact ? 0.18 : 0.26
+  paintGalaxyBand(g, w, h, compact)
+  g.globalCompositeOperation = 'lighter'
+  g.globalAlpha = compact ? 0.32 : 0.46
   g.drawImage(nebula(pal.accent), 0, 0, w, h)
+  g.globalCompositeOperation = 'source-over'
   for (const s of sky) {
+    if (s.bright) continue
     g.globalAlpha = s.alpha
     g.fillStyle = `rgb(${s.tint[0]},${s.tint[1]},${s.tint[2]})`
     g.fillRect(s.x * w, s.y * h, s.size, s.size)
   }
   g.globalAlpha = 1
   return bg
+}
+
+/** Tilt of the galaxy band across the sky, in radians. */
+const BAND_ANGLE = -0.42
+
+/**
+ * A faint galaxy band crossing the sky: a soft, slightly warm glow along a tilted line, a darker dust lane down
+ * its middle and thousands of tiny stars packed towards its centre. Part of the backdrop, painted once per size.
+ */
+function paintGalaxyBand(g: CanvasRenderingContext2D, w: number, h: number, compact: boolean) {
+  const span = Math.hypot(w, h)
+  g.save()
+  g.translate(w * 0.5, h * 0.48)
+  g.rotate(BAND_ANGLE)
+  g.globalCompositeOperation = 'lighter'
+  // the glow: a radial gradient squashed into a long ellipse
+  g.save()
+  g.scale(1, 0.16)
+  const glow = g.createRadialGradient(0, 0, 0, 0, 0, span * 0.6)
+  glow.addColorStop(0, 'rgba(120,130,170,0.2)')
+  glow.addColorStop(0.35, 'rgba(90,100,150,0.1)')
+  glow.addColorStop(1, 'rgba(60,70,120,0)')
+  g.fillStyle = glow
+  g.fillRect(-span, -span, span * 2, span * 2)
+  g.restore()
+  // tiny stars, gaussian across the band
+  const count = Math.round((w * h) / (compact ? 900 : 520))
+  for (let i = 0; i < count; i++) {
+    const along = (hash01('band' + i, 1) - 0.5) * span * 1.1
+    // Box-Muller from two hashes: most stars sit near the centre line
+    const u = Math.max(1e-6, hash01('band' + i, 2)), v = hash01('band' + i, 3)
+    const across = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v) * span * 0.045
+    const warm = hash01('band' + i, 4)
+    g.globalAlpha = 0.08 + hash01('band' + i, 5) * 0.32 * Math.exp(-Math.abs(across) / (span * 0.05))
+    g.fillStyle = warm < 0.25 ? 'rgb(255,220,190)' : warm > 0.8 ? 'rgb(190,215,255)' : 'rgb(235,238,250)'
+    const s = 0.5 + hash01('band' + i, 6) * 0.8
+    g.fillRect(along, across, s, s)
+  }
+  // the dust lane: a thin darker streak down the middle
+  g.globalCompositeOperation = 'source-over'
+  g.globalAlpha = 1
+  g.save()
+  g.scale(1, 0.025)
+  const lane = g.createRadialGradient(0, 0, 0, 0, 0, span * 0.5)
+  lane.addColorStop(0, 'rgba(2,3,8,0.4)')
+  lane.addColorStop(1, 'rgba(2,3,8,0)')
+  g.fillStyle = lane
+  g.fillRect(-span, -span, span * 2, span * 2)
+  g.restore()
+  g.restore()
+  g.globalAlpha = 1
+  g.globalCompositeOperation = 'source-over'
 }
 
 // ---- nebula background ----
@@ -226,7 +377,7 @@ function nebula(accent: RGB): HTMLCanvasElement {
   c.width = c.height = NEBULA_RES
   const g = c.getContext('2d')!
   const img = g.createImageData(NEBULA_RES, NEBULA_RES)
-  const tones: RGB[] = [[40, 120, 170], [90, 60, 170], accent]
+  const tones: RGB[] = [[40, 140, 190], [110, 60, 200], [190, 60, 150], accent]
   for (let y = 0; y < NEBULA_RES; y++) {
     for (let x = 0; x < NEBULA_RES; x++) {
       const u = x / NEBULA_RES
@@ -240,7 +391,7 @@ function nebula(accent: RGB): HTMLCanvasElement {
       let a = 0
       tones.forEach((tone, t) => {
         const n = fbm(u * 3.2 + t * 7.1, v * 3.2 - t * 3.7, 11 + t * 5)
-        const k = Math.max(0, n - 0.47) * 2.4 * vignette
+        const k = Math.max(0, n - 0.46) * 2.6 * vignette
         r += tone[0] * k
         gg += tone[1] * k
         b += tone[2] * k
