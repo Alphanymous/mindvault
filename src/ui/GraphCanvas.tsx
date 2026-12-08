@@ -1,5 +1,6 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef } from 'react'
 import { createCloudLayout, type CloudLayout, type Forces } from '../core/cloudLayout'
+import { createForceLayout } from '../core/forceLayout'
 import { regionHues, regionOf, regionOfFolder, regionRgb } from '../core/clusters'
 import { hash01 } from '../core/hash'
 import type { GraphData, GraphNode } from '../core/types'
@@ -231,6 +232,10 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
   const liveRegionsRef = useRef(liveRegions)
   liveRegionsRef.current = liveRegions
 
+  /** Neon: an Obsidian-like force simulation (short links, separate clusters); other styles: region lobes. */
+  const makeLayout = (graph: GraphData, prev: CloudLayout | undefined) =>
+    propsRef.current.display.style === 'neon' ? createForceLayout(graph, prev, propsRef.current.forces) : createCloudLayout(graph, prev, propsRef.current.forces)
+
   /** Colours and edge groups depend on the data and on the theme (tags and unwritten links use theme colours). */
   const restyle = () => {
     const sc = sceneRef.current
@@ -305,7 +310,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     const frame = fitFrame()
     const v = isSpace()
       ? fitView(sc.layout.nodes, sc.looks, cloudStats(sc.layout.nodes), frame, false, 0.1, { pitch: sc.pitchTo })
-      : fitView(sc.layout.nodes, sc.looks, cloudStats(sc.layout.nodes), frame, sc.spin && ambientOn())
+      : fitView(sc.layout.nodes, sc.looks, cloudStats(sc.layout.nodes), frame, sc.spin && ambientOn() && propsRef.current.display.style !== 'neon')
     if (sc.layout.nodes.length) sc.fitScale = v.scale
     return v
   }
@@ -375,7 +380,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     animate: () => {
       if (atlasRef.current) return
       // No warm start and no head start: every note flies out from the middle while you watch.
-      adoptLayout(createCloudLayout(propsRef.current.data, undefined, propsRef.current.forces), undefined, 0)
+      adoptLayout(makeLayout(propsRef.current.data, undefined), undefined, 0)
     },
     toggleSpin: () => {
       const sc = sceneRef.current
@@ -690,10 +695,12 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       sc.drawn = true
       sc.stats = cloudStats(nodes)
       const space = isSpace()
-      // Space: perspective is always on (amp 1) and the turn is the orbit; otherwise the gentle sway.
-      const amp = space ? 1 : sc.amp
+      // Space: perspective is always on (amp 1) and the turn is the orbit; otherwise the gentle sway. Neon's Cloud
+      // view is flat like Obsidian's: a sway turns notes by their depth, which smears each tight cluster into streaks.
+      const flatCloud = !space && propsRef.current.display.style === 'neon'
+      const amp = space ? 1 : flatCloud ? 0 : sc.amp
       const pitch = space ? sc.pitch : 0
-      sc.angle = space ? sc.yaw : swayAngle(t, sc.amp)
+      sc.angle = space ? sc.yaw : flatCloud ? 0 : swayAngle(t, sc.amp)
       if (sc.placed.sx.length !== count) sc.placed = newPlaced(count)
       place(nodes, sc.looks, sc.stats, sc.view, sc.angle, amp, t, ambient, sc.placed, pitch)
       updateGizmo(space, sc.angle, pitch)
@@ -1411,7 +1418,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
   useEffect(() => {
     const sc = sceneRef.current
     const prev = sc.layout.nodes.length ? sc.layout : undefined
-    adoptLayout(createCloudLayout(data, prev, propsRef.current.forces), prev, prev ? 0 : 40)
+    adoptLayout(makeLayout(data, prev), prev, prev ? 0 : 40)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data])
 
@@ -1430,8 +1437,13 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
   useEffect(() => kickRef.current(), [display])
   // The neon style has its own, more vivid colours.
   const style = (display ?? CANVAS_DISPLAY).style
+  const styleSeen = useRef(style)
   useEffect(() => {
-    if (!sceneRef.current.layout.nodes.length) return
+    const sc = sceneRef.current
+    if (!sc.layout.nodes.length) return
+    // Neon lays the graph out like Obsidian; the other styles use the region lobes. Switching rebuilds the layout.
+    if ((styleSeen.current === 'neon') !== (style === 'neon')) adoptLayout(makeLayout(propsRef.current.data, undefined), undefined, 40)
+    styleSeen.current = style
     restyle()
     kickRef.current()
     // eslint-disable-next-line react-hooks/exhaustive-deps

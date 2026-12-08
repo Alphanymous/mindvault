@@ -111,6 +111,15 @@ describe('projection', () => {
     expect(span(out.sx) / span(out.sy)).toBeGreaterThan(0.8)
   })
 
+  it('puts a note with a single link at the depth of the note it links to, so its line stays short in 3D', () => {
+    const nodes = [{ id: 'hub', x: 0, y: 0 }, { id: 'a', x: 6, y: 0 }, { id: 'b', x: -6, y: 0 }, { id: 'c', x: 0, y: 6 }, { id: 'd', x: 40, y: 10 }, { id: 'e', x: -30, y: -20 }]
+    const neighbours = [[1, 2, 3, 4], [0], [0], [0], [0, 5], [4]]
+    const s = { mx: 0, my: 0, radius: 60 }
+    const zr = ballDepths(nodes, neighbours, nodes.map(() => true), s)
+    for (const leaf of [1, 2, 3]) expect(depthAt(s, nodes[leaf].x, nodes[leaf].y, zr[leaf])).toBeCloseTo(depthAt(s, 0, 0, zr[0]), 6)
+    expect(depthAt(s, nodes[5].x, nodes[5].y, zr[5])).toBeCloseTo(depthAt(s, nodes[4].x, nodes[4].y, zr[4]), 6)
+  })
+
   it('gives a hub the mean depth of its notes', () => {
     const nodes = [{ id: 'a', x: -10, y: 0 }, { id: 'b', x: 10, y: 0 }, { id: 'hub', x: 0, y: 0 }]
     const zr = ballDepths(nodes, [[2], [2], [0, 1]], [true, true, false], { mx: 0, my: 0, radius: 100 })

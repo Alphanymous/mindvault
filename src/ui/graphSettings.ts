@@ -3,6 +3,8 @@
  * forces. Kept on this device (localStorage) like the chosen view; a bad or old value falls back to the default.
  */
 import { DEFAULT_FORCES, type Forces } from '../core/cloudLayout'
+import type { GraphOptions } from '../core/links'
+import type { ItemType } from '../core/types'
 
 /**
  * `neon`: a calm dark sky, thin grey lines and small vivid dots, with white hubs and quiet grey leaves, like Obsidian's graph.
@@ -27,10 +29,19 @@ export interface GraphDisplay {
 /** Stars matching `query` (the same search as the graph's search box) are drawn in `color`. First group wins. */
 export interface GraphGroup { id: string; query: string; color: string }
 
-export interface GraphPrefs { display: GraphDisplay; forces: Forces; groups: GraphGroup[] }
+/**
+ * Which notes the graph shows, like Obsidian's Filters: a search that keeps matching notes and their neighbours,
+ * tags as stars, attachments (PDFs and files), only notes that exist (no stars for [[links]] not written yet),
+ * orphans (notes with no connections) and, Mindvault's own, a hub star per folder.
+ */
+export interface GraphFilters { search: string; tags: boolean; attachments: boolean; existingOnly: boolean; orphans: boolean; folders: boolean }
+
+export interface GraphPrefs { filters: GraphFilters; display: GraphDisplay; forces: Forces; groups: GraphGroup[] }
 
 export const DEFAULT_DISPLAY: GraphDisplay = { style: 'neon', arrows: false, textFade: 0, nodeSize: 1, linkWidth: 1 }
-export const DEFAULT_PREFS: GraphPrefs = { display: DEFAULT_DISPLAY, forces: DEFAULT_FORCES, groups: [] }
+export const DEFAULT_FILTERS: GraphFilters = { search: '', tags: false, attachments: true, existingOnly: true, orphans: true, folders: false }
+export const DEFAULT_PREFS: GraphPrefs = { filters: DEFAULT_FILTERS, display: DEFAULT_DISPLAY, forces: DEFAULT_FORCES, groups: [] }
+const MAX_SEARCH = 200
 
 /** Slider ranges; the panel and the loader share them so a stored value can never leave the range. */
 export const RANGES = {
@@ -61,7 +72,17 @@ export function cleanPrefs(raw: unknown): GraphPrefs {
   const d = (o.display && typeof o.display === 'object' ? o.display : {}) as Record<string, unknown>
   const f = (o.forces && typeof o.forces === 'object' ? o.forces : {}) as Record<string, unknown>
   const groups = Array.isArray(o.groups) ? o.groups : []
+  const fl = (o.filters && typeof o.filters === 'object' ? o.filters : {}) as Record<string, unknown>
+  const bool = (v: unknown, fallback: boolean) => (typeof v === 'boolean' ? v : fallback)
   return {
+    filters: {
+      search: typeof fl.search === 'string' ? fl.search.slice(0, MAX_SEARCH) : DEFAULT_FILTERS.search,
+      tags: bool(fl.tags, DEFAULT_FILTERS.tags),
+      attachments: bool(fl.attachments, DEFAULT_FILTERS.attachments),
+      existingOnly: bool(fl.existingOnly, DEFAULT_FILTERS.existingOnly),
+      orphans: bool(fl.orphans, DEFAULT_FILTERS.orphans),
+      folders: bool(fl.folders, DEFAULT_FILTERS.folders),
+    },
     display: {
       style: cleanStyle(d.style, o.v === PREFS_VERSION),
       arrows: d.arrows === true,
@@ -113,3 +134,23 @@ export function newGroup(existing: GraphGroup[], query = ''): GraphGroup {
 }
 
 export const canAddGroup = (groups: GraphGroup[]) => groups.length < MAX_GROUPS
+
+/** Obsidian's "Restore default settings": filters, display and forces back to their defaults; colour groups stay. */
+export const restoreDefaults = (p: GraphPrefs): GraphPrefs => ({ ...DEFAULT_PREFS, groups: p.groups })
+
+/** Kinds of item Obsidian would call attachments: anything that is not a note you write. */
+const ATTACHMENTS: readonly ItemType[] = ['pdf', 'file']
+const ALL_TYPES = 5
+
+/** The graph options for the filters and the kind chips (`types`); undefined types means every kind. */
+export function graphOptionsOf(f: GraphFilters, types: ReadonlySet<ItemType>): GraphOptions {
+  const shown = new Set([...types].filter((t) => f.attachments || !ATTACHMENTS.includes(t)))
+  return {
+    showTags: f.tags,
+    showFolders: f.folders,
+    showGhosts: !f.existingOnly,
+    hideOrphans: !f.orphans,
+    filter: f.search,
+    types: shown.size === ALL_TYPES ? undefined : shown,
+  }
+}

@@ -3,12 +3,12 @@ import { buildRegions, regionOf } from '../core/clusters'
 import { connectionsOf, neighbourhood, previewText, searchGraph } from '../core/graphQuery'
 import { nodeRole, ROLE_LABEL } from '../core/graphRole'
 import { DEFAULT_FORCES, type Forces } from '../core/cloudLayout'
-import { buildGraph, DEFAULT_GRAPH_OPTIONS, type GraphOptions } from '../core/links'
+import { buildGraph } from '../core/links'
 import type { GraphNode, ItemType } from '../core/types'
 import { useAppState } from '../data/store'
 import { openOrCreateNote } from './commands'
 import { GraphCanvas, type GraphHandle, type GraphViewKind } from './GraphCanvas'
-import { RANGES, canAddGroup, loadPrefs, newGroup, savePrefs, type GraphDisplay, type GraphGroup, type GraphPrefs } from './graphSettings'
+import { RANGES, canAddGroup, graphOptionsOf, loadPrefs, newGroup, restoreDefaults, savePrefs, type GraphDisplay, type GraphFilters, type GraphGroup, type GraphPrefs } from './graphSettings'
 import { playNode, setSoundOn, soundOn } from './graphSound'
 import { Icon } from './Icon'
 import { go } from './router'
@@ -46,8 +46,6 @@ const searchTerm = (q: string) => q.trim().replace(/^\[\[/, '').replace(/\]\]$/,
 export function GraphView({ focus }: { focus?: string }) {
   const { items, links } = useAppState()
   const [query, setQuery] = useState('')
-  // tags and unwritten links are opt-in: they double the number of stars
-  const [opts, setOpts] = useState<Omit<GraphOptions, 'filter' | 'types'>>({ ...DEFAULT_GRAPH_OPTIONS, showTags: false, showGhosts: false })
   const [types, setTypes] = useState<Set<ItemType>>(new Set(Object.keys(TYPE_META) as ItemType[]))
   const [panelOpen, setPanelOpen] = useState(false)
   // "Open in graph" (focus) never starts in Atlas, which shows regions rather than single notes
@@ -68,6 +66,7 @@ export function GraphView({ focus }: { focus?: string }) {
     savePrefs(next)
   }
   const setDisplay = (patch: Partial<GraphDisplay>) => setPrefs({ ...prefs, display: { ...prefs.display, ...patch } })
+  const setFilters = (patch: Partial<GraphFilters>) => setPrefs({ ...prefs, filters: { ...prefs.filters, ...patch } })
   const setForce = (patch: Partial<Forces>) => setPrefs({ ...prefs, forces: { ...prefs.forces, ...patch } })
   const setGroups = (groups: GraphGroup[]) => setPrefs({ ...prefs, groups })
   const handle = useRef<GraphHandle>(null)
@@ -76,7 +75,10 @@ export function GraphView({ focus }: { focus?: string }) {
 
   const live = useMemo(() => items.filter((i) => !i.deleted), [items])
   const byId = useMemo(() => new Map(live.map((i) => [i.id, i])), [live])
-  const full = useMemo(() => buildGraph(items, { ...opts, types: types.size === 5 ? undefined : types }), [items, opts, types])
+  // Filters as in Obsidian (kept on this device); the filter search is debounced so typing stays smooth
+  const filterSearch = useDebounced(prefs.filters.search, 200)
+  const graphOpts = useMemo(() => graphOptionsOf({ ...prefs.filters, search: filterSearch }, types), [prefs.filters, filterSearch, types])
+  const full = useMemo(() => buildGraph(items, graphOpts), [items, graphOpts])
   // "Isolate": the selected star and what sits within two connections of it
   const data = useMemo(() => (localOnly && selected ? neighbourhood(full, selected, NEIGHBOURHOOD_HOPS) : full), [full, localOnly, selected])
   // regions come from all live notes, so colours and the chips stay put while filtering
@@ -199,9 +201,9 @@ export function GraphView({ focus }: { focus?: string }) {
     setSelected(null)
     setLocalOnly(false)
   }
-  const flag = (k: keyof typeof opts, label: string) => (
-    <label className="switch">
-      <input type="checkbox" checked={opts[k]} onChange={(e) => setOpts({ ...opts, [k]: e.target.checked })} />
+  const flag = (k: Exclude<keyof GraphFilters, 'search'>, label: string, hint: string) => (
+    <label className="switch" title={hint}>
+      <input type="checkbox" checked={prefs.filters[k]} onChange={(e) => setFilters({ [k]: e.target.checked })} />
       <span className="track" />
       {label}
     </label>
@@ -326,6 +328,9 @@ export function GraphView({ focus }: { focus?: string }) {
         <div className="graph-panel glass" role="region" aria-label="Graph settings">
           <div className="panel-title">
             <Icon name="settings" size={15} /> <b>Graph settings</b>
+            <button className="icon-btn gs-restore" onClick={() => setPrefs(restoreDefaults(prefs))} aria-label="Restore default settings" title="Restore default settings">
+              <Icon name="spin" size={15} />
+            </button>
             <button className="icon-btn" onClick={() => setPanelOpen(false)} aria-label="Close settings"><Icon name="x" size={15} /></button>
           </div>
           <div className="stat-grid two">
@@ -335,10 +340,19 @@ export function GraphView({ focus }: { focus?: string }) {
 
           <details className="gs-section" open>
             <summary>Filters</summary>
-            {flag('showTags', 'Tags')}
-            {flag('showFolders', 'Folders')}
-            {flag('showGhosts', 'Unwritten links')}
-            {flag('hideOrphans', 'Hide unconnected')}
+            <input
+              className="gs-query gs-search"
+              type="search"
+              value={prefs.filters.search}
+              onChange={(e) => setFilters({ search: e.target.value })}
+              placeholder="Search files..."
+              aria-label="Show only notes matching this search, and their connections"
+            />
+            {flag('tags', 'Tags', 'Show each #tag as a star linked to its notes')}
+            {flag('attachments', 'Attachments', 'Show PDFs and files')}
+            {flag('existingOnly', 'Existing files only', 'Hide stars for [[links]] to notes not written yet')}
+            {flag('orphans', 'Orphans', 'Show notes with no connections')}
+            {flag('folders', 'Folders', 'Show a hub star for each folder, linked to its notes')}
             <div className="legend">
               {(Object.keys(TYPE_META) as ItemType[]).map((t) => (
                 <button key={t} className={`legend-chip ${types.has(t) ? 'on' : ''}`} onClick={() => toggleType(t)} title={SHAPE_HINT[t]} aria-pressed={types.has(t)}>

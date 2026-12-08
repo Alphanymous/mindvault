@@ -269,6 +269,15 @@ export function ballDepths(nodes: { id: string; x: number; y: number }[], neighb
     const even = order.length > 1 ? (rank / (order.length - 1)) * 2 - 1 : 0
     zr[i] = Math.sin((even * Math.PI) / 2)
   })
+  // A note with a single link sits at the depth of the note it links to: its line stays short as the ball turns,
+  // and a hub with its ring of small notes stays one tight cluster in 3D, as it is flat.
+  for (const i of items) {
+    const near = (neighbours[i] ?? []).filter((j) => isItem[j])
+    if (near.length !== 1 || chord[i] <= 1e-9) continue
+    const j = near[0]
+    if ((neighbours[j] ?? []).filter((k) => isItem[k]).length === 1 && j < i) continue // a lone pair: keep the first's own depth
+    zr[i] = Math.max(-1, Math.min(1, (zr[j] * chord[j]) / chord[i]))
+  }
   return zr.map((v, i) => {
     if (isItem[i]) return v
     const near = (neighbours[i] ?? []).filter((j) => isItem[j])
