@@ -1,4 +1,5 @@
 /** Visual building blocks for the graph cloud: palette, sprites, backdrop, dust, item shapes, label pills, ripple. */
+import { hslToRgb } from '../core/clusters'
 import { hash01 } from '../core/hash'
 import type { GraphNode } from '../core/types'
 import { pillHeight, pillPadX } from './graphLabels'
@@ -51,6 +52,21 @@ export function readPalette(): Palette {
     folder: toRgb(dark ? v('--c-folder') : 'hsl(var(--h) 55% 64%)'.replace('var(--h)', v('--h') || '14'), [220, 140, 110]),
     text: 'rgb(244 238 230)',
   }
+}
+
+/** How far, in degrees, a note's neon hue may wander from its region's, so a region glows in a few close shades. */
+const NEON_HUE_SPREAD = 16
+
+/**
+ * The neon style's colour: the region's hue at full saturation and a bright lightness, like the vivid cyans,
+ * greens, magentas and violets of a glowing star map. Given a note id, the hue shifts a little and the lightness
+ * a touch, the same way every time, so a region reads as one colour with some life in it.
+ */
+export function neonRgb(hue: number, id?: string): RGB {
+  if (!id) return hslToRgb(((hue % 360) + 360) % 360, 1, 0.55)
+  const h = hue + (hash01(id, 61) * 2 - 1) * NEON_HUE_SPREAD
+  const l = 0.52 + hash01(id, 62) * 0.08
+  return hslToRgb(((h % 360) + 360) % 360, 1, l)
 }
 
 /** Colour of a node that has no region (tags, unwritten links), or of an item by its kind. */

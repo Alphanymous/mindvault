@@ -106,6 +106,21 @@ describe('cloud layout', () => {
     expectRound(l)
   })
 
+  it('has a round outline, not a lumpy one: the edge is as far out in every direction', () => {
+    for (const g of [graph(600, F5, 1500, 3, 0.8), withFolderHubs(graph(600, F5, 1500, 3, 0.8))]) {
+      const l = settle(createCloudLayout(g), 3000)
+      const mx = l.nodes.reduce((s, n) => s + n.x, 0) / l.nodes.length, my = l.nodes.reduce((s, n) => s + n.y, 0) / l.nodes.length
+      // the 90th-percentile distance from the centre in each of 12 directions
+      const sectors: number[][] = Array.from({ length: 12 }, () => [])
+      for (const n of l.nodes) {
+        const a = Math.atan2(n.y - my, n.x - mx)
+        sectors[Math.min(11, Math.floor(((a + Math.PI) / (2 * Math.PI)) * 12))].push(Math.hypot(n.x - mx, n.y - my))
+      }
+      const edge = sectors.map((v) => v.sort((a, b) => a - b)[Math.floor(v.length * 0.9)])
+      expect(Math.min(...edge) / Math.max(...edge)).toBeGreaterThan(0.88)
+    }
+  })
+
   it('stays round with only three regions, whose anchors may line up', () => {
     for (const names of [['Work', 'Travel', 'Music'], ['Reading', 'Ideas', 'Archive']]) {
       expectRound(settle(createCloudLayout(graph(150, names, 100, 7, 0.7))))

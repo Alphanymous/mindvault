@@ -36,9 +36,10 @@ const GOLDEN_ANGLE = 2.39996
  * `pack` toward the middle of the cloud (so lobes touch), `separate` pushes overlapping lobes apart, `cohesion`
  * pulls back notes beyond `lobe` x the lobe's share of the cloud radius (one piece, no squeeze), `folderPull`
  * weakens folder-hub springs (the region forces already hold a folder together; full springs squeeze a lobe
- * into a dense star), and `round` squeezes the cloud along whichever axis it is stretched.
+ * into a dense star), `round` squeezes the cloud along whichever axis it is stretched, and `rim` pulls back any note
+ * beyond `edge` x the cloud's disc radius, so bulging lobes and stray notes give way to a round outline.
  */
-const PARAMS = { center: 0.4, repel: 1.6, link: 1, distance: 40, anchor: 0.02, pack: 0.08, separate: 1, cohesion: 0.3, lobe: 0.8, folderPull: 0.1, round: 0.2 }
+const PARAMS = { center: 0.4, repel: 1.6, link: 1, distance: 40, anchor: 0.02, pack: 0.08, separate: 1, cohesion: 0.3, lobe: 0.8, folderPull: 0.1, round: 0.2, rim: 2, edge: 0.95 }
 /**
  * The four forces the graph settings expose, as multipliers of the defaults above (1 = as tuned): `center` pulls
  * everything toward the middle, `repel` pushes notes apart, `link` is how hard a connection pulls, `distance` how
@@ -46,6 +47,8 @@ const PARAMS = { center: 0.4, repel: 1.6, link: 1, distance: 40, anchor: 0.02, p
  */
 export interface Forces { center: number; repel: number; link: number; distance: number }
 export const DEFAULT_FORCES: Forces = { center: 1, repel: 1, link: 1, distance: 1 }
+/** A [[link]] likes to be this share of an ordinary connection's length: linked notes sit close together. */
+const LINK_REST = 0.35
 /** How far a settled cloud is stirred when a force changes: enough to move, not enough to scramble it. */
 const FORCE_HEAT = 0.35
 
@@ -229,7 +232,7 @@ export function createCloudLayout(data: GraphData, prev?: CloudLayout, forces: P
       const e = edges[k], a = nodes[e.a], b = nodes[e.b]
       const dx = b.x + b.vx - a.x - a.vx, dy = b.y + b.vy - a.y - a.vy
       const d = Math.hypot(dx, dy) || 1e-6
-      const rest = (P.distance + spread[k]) * (e.kind === 'link' ? 0.8 : 1)
+      const rest = (P.distance + spread[k]) * (e.kind === 'link' ? LINK_REST : 1)
       const f = (d - rest) / d * alpha * pull[k] * P.link * (e.kind === 'folder' ? P.folderPull : 1)
       b.vx -= dx * f * bias[k]; b.vy -= dy * f * bias[k]
       a.vx += dx * f * (1 - bias[k]); a.vy += dy * f * (1 - bias[k])
@@ -248,6 +251,7 @@ export function createCloudLayout(data: GraphData, prev?: CloudLayout, forces: P
     const k = (P.round * alpha) / (sxx + syy || 1), squeeze = (k * (sxx - syy)) / 2, shear = k * sxy
     // Radius of the whole cloud as a uniform disc; each region's lobe fills its share of that area.
     const cloudRadius = Math.sqrt((2 * (sxx + syy)) / (count || 1))
+    const rimRadius = cloudRadius * P.edge
     // Lobes move as blocks: toward their anchor, toward the middle (so they pack), and apart where two overlap.
     for (let r = 0; r < regionCount; r++) {
       lobeRadius[r] = P.lobe * cloudRadius * Math.sqrt(members[r] / count)
@@ -267,6 +271,12 @@ export function createCloudLayout(data: GraphData, prev?: CloudLayout, forces: P
       const n = nodes[i], gravity = P.center * (degree[i] ? 0.02 : 0.06) * alpha, r = regionId[i]
       n.vx -= n.x * gravity + squeeze * (n.x - mx) + shear * (n.y - my)
       n.vy -= n.y * gravity - squeeze * (n.y - my) + shear * (n.x - mx)
+      // Rim: a note outside the cloud's round edge is pulled straight back in, so the outline is a circle.
+      const ox = n.x - mx, oy = n.y - my, od = Math.hypot(ox, oy) || 1, beyond = od - rimRadius
+      if (beyond > 0) {
+        n.vx -= (ox / od) * beyond * P.rim * alpha
+        n.vy -= (oy / od) * beyond * P.rim * alpha
+      }
       if (r >= 0) {
         // Block forces move the lobe without squeezing it; cohesion pulls back only notes beyond its radius.
         n.vx += blockX[r] * alpha

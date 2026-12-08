@@ -62,11 +62,25 @@ export const MAX_PITCH = 1.1
  * A turn of the cloud worked out once per frame: the trig and perspective shared by every point. `angle` turns it
  * around the vertical axis (yaw); `pitch` tilts it towards or away from you (only the 3D view uses it).
  */
-interface Turn { s: CloudStats; cos: number; sin: number; pc: number; ps: number; k: number; amp: number }
-const turning = (s: CloudStats, angle: number, amp: number, pitch = 0): Turn => ({
+interface Turn { s: CloudStats; cos: number; sin: number; pc: number; ps: number; k: number; amp: number; ball: boolean }
+const turning = (s: CloudStats, angle: number, amp: number, pitch = 0, ball = true): Turn => ({
   s, cos: Math.cos(angle), sin: Math.sin(angle), pc: Math.cos(pitch), ps: Math.sin(pitch),
-  k: ((300 / Math.max(120, s.radius)) * 1.4) / DEPTH_RANGE, amp,
+  k: ((300 / Math.max(120, s.radius)) * 1.4) / DEPTH_RANGE, amp, ball,
 })
+
+/** The edge of the cloud as a uniform disc, in RMS radii: notes fill a ball of this radius. */
+const BALL_EDGE = Math.SQRT2
+
+/**
+ * How deep a point sits. In the ball, `zr` (-1..1) is a share of the half chord through the ball at that spot: a
+ * note in the middle can sit deep in front or behind, one on the rim has no depth, so the cloud turns as a sphere.
+ * Off the ball (dust around the cloud) it is the old flat slab, a share of the RMS radius.
+ */
+export function depthAt(s: CloudStats, x: number, y: number, zr: number, ball = true): number {
+  if (!ball) return zr * s.radius * 0.9
+  const edge = s.radius * BALL_EDGE
+  return zr * Math.sqrt(Math.max(0, edge * edge - (x - s.mx) ** 2 - (y - s.my) ** 2))
+}
 
 /** A projected point; reused as scratch so a frame allocates nothing per node. */
 export interface Point { x: number; y: number; f: number }
@@ -74,7 +88,7 @@ const scratch: Point = { x: 0, y: 0, f: 1 }
 
 /** Where a world point lands at view scale 1 and offset 0, and its perspective factor, written into `out`. */
 function turnInto(t: Turn, x: number, y: number, zr: number, out: Point) {
-  const z = zr * t.s.radius * 0.9, dx = x - t.s.mx, dy = y - t.s.my
+  const z = depthAt(t.s, x, y, zr, t.ball), dx = x - t.s.mx, dy = y - t.s.my
   const across = dx * t.cos + z * t.sin, turned = -dx * t.sin + z * t.cos
   // With no pitch (pc 1, ps 0) this is the plain sway: up stays up and depth is the turned z.
   const up = dy * t.pc - turned * t.ps, depth = dy * t.ps + turned * t.pc
@@ -103,8 +117,8 @@ export function place(nodes: CloudNode[], looks: Look[], s: CloudStats, view: Vi
 }
 
 /** Project one world point (dust, a region centre) the same way as the nodes, into `out` (a new point if omitted). */
-export function placePoint(x: number, y: number, zr: number, s: CloudStats, view: View, angle: number, amp: number, out: Point = { x: 0, y: 0, f: 1 }, pitch = 0): Point {
-  turnInto(turning(s, angle, amp, pitch), x, y, zr, out)
+export function placePoint(x: number, y: number, zr: number, s: CloudStats, view: View, angle: number, amp: number, out: Point = { x: 0, y: 0, f: 1 }, pitch = 0, ball = true): Point {
+  turnInto(turning(s, angle, amp, pitch, ball), x, y, zr, out)
   out.x = out.x * view.scale + view.x
   out.y = out.y * view.scale + view.y
   return out
@@ -160,9 +174,104 @@ export function pick(looks: Look[], placed: Placed, scale: number, px: number, p
   return best
 }
 
-/** The world position that would put a node under the pointer (the inverse of place(), drift aside). */
-export function unplace(sx: number, sy: number, look: Look, f: number, s: CloudStats, view: View, angle: number) {
+/**
+ * The world position that would put a node under the pointer (the inverse of place(), drift aside). Depth depends
+ * on where a note sits in the ball, so it is taken at `at`, the node's current spot: exact for that spot, and
+ * close enough for the small steps of a drag.
+ */
+export function unplace(sx: number, sy: number, look: Look, f: number, s: CloudStats, view: View, angle: number, at: { x: number; y: number }) {
   const across = ((sx - view.x) / view.scale - s.mx) / f
-  const z = look.zr * s.radius * 0.9
+  const z = depthAt(s, at.x, at.y, look.zr)
   return { x: s.mx + (across - z * Math.sin(angle)) / Math.cos(angle), y: s.my + ((sy - view.y) / view.scale - s.my) / f }
+}
+
+/** Rounds of the depth relaxation: enough for linked notes to settle beside each other in the ball. */
+const DEPTH_ROUNDS = 30
+/** Past this many notes the relaxation runs fewer rounds, so a big vault still opens quickly. */
+const DEPTH_BIG = 4000
+const DEPTH_ROUNDS_BIG = 12
+/** How hard a link pulls two notes to the same depth, against the push between notes that overlap on screen. */
+const DEPTH_LINK = 0.2
+/** Grid cells across the ball's diameter; notes in the same or a next cell push apart in depth. */
+const DEPTH_GRID = 24
+const DEPTH_GRID_MAX = 160
+/** How near in depth, as a share of the ball's radius, two notes must be to push apart, and how hard they push. */
+const DEPTH_REACH = 0.25
+const DEPTH_PUSH = 0.08
+
+/**
+ * Depth for every note, as a share (-1..1) of the half chord through the ball at its spot (see depthAt), so the
+ * cloud fills a sphere and linked notes sit near each other in it. A small relaxation over depth alone, with x and
+ * y fixed: notes close together on screen push apart in depth, so each column through the ball fills from front to
+ * back, while each [[link]] pulls its two notes to the same depth, so lines stay short as the ball turns. Hubs
+ * (folders and tags, `isItem` false) take the mean depth of their notes and push or pull nothing. Deterministic.
+ */
+export function ballDepths(nodes: { id: string; x: number; y: number }[], neighbours: number[][], isItem: boolean[], s: CloudStats, rounds = nodes.length > DEPTH_BIG ? DEPTH_ROUNDS_BIG : DEPTH_ROUNDS): number[] {
+  const count = nodes.length
+  const edge = s.radius * BALL_EDGE
+  const chord = nodes.map((n) => Math.sqrt(Math.max(0, edge * edge - (n.x - s.mx) ** 2 - (n.y - s.my) ** 2)))
+  const z = nodes.map((n, i) => (isItem[i] ? (hash01(n.id, 44) * 2 - 1) * chord[i] * 0.8 : 0))
+  // A grid over x and y with about two notes per cell (at least DEPTH_GRID across), in flat arrays: cell c holds
+  // members[first[c] .. first[c + 1]). Notes in the same or a next cell push apart when near in depth.
+  const items = Array.from(z.keys()).filter((i) => isItem[i])
+  const across = Math.max(DEPTH_GRID, Math.min(DEPTH_GRID_MAX, Math.ceil(Math.sqrt(items.length / 2))))
+  const cell = (2 * edge) / across || 1
+  const reach = cell * 1.5, zReach = edge * DEPTH_REACH
+  const cellOf = new Int32Array(count).fill(-1)
+  const first = new Int32Array(across * across + 1)
+  for (const i of items) {
+    const cx = Math.max(0, Math.min(across - 1, Math.floor((nodes[i].x - s.mx + edge) / cell)))
+    const cy = Math.max(0, Math.min(across - 1, Math.floor((nodes[i].y - s.my + edge) / cell)))
+    cellOf[i] = cx * across + cy
+    first[cellOf[i] + 1]++
+  }
+  for (let c = 0; c < across * across; c++) first[c + 1] += first[c]
+  const fill = first.slice(0, across * across)
+  const members = new Int32Array(items.length)
+  for (const i of items) members[fill[cellOf[i]]++] = i
+  const push = new Float64Array(count)
+  for (let r = 0; r < rounds; r++) {
+    const step = 1 - r / rounds
+    push.fill(0)
+    for (const i of items) {
+      const xi = nodes[i].x, yi = nodes[i].y, zi = z[i]
+      const cx = Math.floor(cellOf[i] / across), cy = cellOf[i] % across
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = cx + dx
+        if (nx < 0 || nx >= across) continue
+        for (let dy = -1; dy <= 1; dy++) {
+          const ny = cy + dy
+          if (ny < 0 || ny >= across) continue
+          const c = nx * across + ny
+          for (let m = first[c]; m < first[c + 1]; m++) {
+            const j = members[m]
+            if (j <= i) continue
+            const dz = zi - z[j], gap = dz < 0 ? -dz : dz
+            if (gap >= zReach) continue
+            const ex = xi - nodes[j].x, ey = yi - nodes[j].y, flat2 = ex * ex + ey * ey
+            if (flat2 >= reach * reach) continue
+            const f = (1 - Math.sqrt(flat2) / reach) * (1 - gap / zReach) * zReach * DEPTH_PUSH
+            const dir = dz === 0 ? (i % 2 ? 1 : -1) : dz > 0 ? 1 : -1
+            push[i] += f * dir
+            push[j] -= f * dir
+          }
+        }
+      }
+      for (const j of neighbours[i] ?? []) if (isItem[j]) push[i] += (z[j] - zi) * DEPTH_LINK
+    }
+    for (const i of items) z[i] = Math.max(-chord[i], Math.min(chord[i], z[i] + push[i] * step))
+  }
+  // Keep only the order of depths: rank them evenly over -1..1, then bend that by a sine. A flat round cloud lifted
+  // that way is a sphere seen from any side (each column's depths bunch towards the front and back, as a sphere's do).
+  const order = Array.from(z.keys()).filter((i) => isItem[i] && chord[i] > 1e-9).sort((a, b) => z[a] / chord[a] - z[b] / chord[b] || a - b)
+  const zr = new Array<number>(count).fill(0)
+  order.forEach((i, rank) => {
+    const even = order.length > 1 ? (rank / (order.length - 1)) * 2 - 1 : 0
+    zr[i] = Math.sin((even * Math.PI) / 2)
+  })
+  return zr.map((v, i) => {
+    if (isItem[i]) return v
+    const near = (neighbours[i] ?? []).filter((j) => isItem[j])
+    return near.length ? near.reduce((sum, j) => sum + zr[j], 0) / near.length : 0
+  })
 }

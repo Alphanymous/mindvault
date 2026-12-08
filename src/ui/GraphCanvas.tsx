@@ -6,6 +6,7 @@ import type { GraphData, GraphNode } from '../core/types'
 import { useAppState } from '../data/store'
 import {
   AMBIENT_LIMIT,
+  ballDepths,
   LITE_LIMIT,
   centreOn,
   cloudStats,
@@ -46,6 +47,7 @@ import {
   makeDust,
   makeSky,
   muteColor,
+  neonRgb,
   paintBackdrop,
   paintNeonBackdrop,
   pillFont,
@@ -94,6 +96,9 @@ const CANVAS_DISPLAY: GraphDisplay = { ...DEFAULT_DISPLAY, style: 'glow' }
 const STAR_LINK = 'rgb(150,162,186)'
 /** Neon style: lines a cool grey, quieter than the stars style's, so the coloured dots carry the picture. */
 const NEON_LINK = 'rgb(118,128,150)'
+/** Neon style: a line longer than this share of the cloud's radius on screen counts as long, and is drawn at NEON_FAR_ALPHA. */
+const NEON_LINK_REACH = 0.5
+const NEON_FAR_ALPHA = 0.22
 const HUB_SHARE = 0.08
 const MIN_HUB_DEGREE = 3
 /** Text fade: names wait for this much more (or less) zoom at the slider's ends. */
@@ -238,12 +243,16 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     })
     sc.regionNames = [...names.keys()]
     const hues = regionHues([...sc.regionNames, ...liveRegionsRef.current.split('\n').filter(Boolean)])
-    sc.regionColors = sc.regionNames.map((r) => regionRgb(hues.get(r)!))
+    // Neon style: every region at full saturation, each note a shade of it; other styles keep the shared region colours.
+    const neon = propsRef.current.display.style === 'neon'
+    sc.regionColors = sc.regionNames.map((r) => (neon ? neonRgb(hues.get(r)!) : regionRgb(hues.get(r)!)))
     const groupOf = propsRef.current.groupColors
     sc.colors = sc.layout.nodes.map((n, i) => {
       const grouped = groupOf?.get(n.id)
       if (grouped) return hexRgb(grouped)
-      return sc.regionOfNode[i] >= 0 ? sc.regionColors[sc.regionOfNode[i]] : kindColor(pal, n.node)
+      const r = sc.regionOfNode[i]
+      if (r < 0) return kindColor(pal, n.node)
+      return neon && n.node.kind === 'item' ? neonRgb(hues.get(sc.regionNames[r])!, n.id) : sc.regionColors[r]
     })
     sc.css = sc.colors.map((c) => `rgb(${c[0]},${c[1]},${c[2]})`)
     sc.muted = sc.colors.map((c) => {
@@ -724,7 +733,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         g.fillStyle = 'rgb(190,205,225)'
         const R = sc.stats.radius
         for (const d of dust) {
-          const p = placePoint(sc.stats.mx + Math.cos(d.angle) * d.r * R, sc.stats.my + Math.sin(d.angle) * d.r * R, d.zr, sc.stats, sc.view, sc.angle, amp, dustPoint, pitch)
+          const p = placePoint(sc.stats.mx + Math.cos(d.angle) * d.r * R, sc.stats.my + Math.sin(d.angle) * d.r * R, d.zr, sc.stats, sc.view, sc.angle, amp, dustPoint, pitch, false)
           if (p.x < -4 || p.x > w + 4 || p.y < -4 || p.y > h + 4) continue
           g.globalAlpha = d.alpha
           const s = d.size * p.f
@@ -767,13 +776,17 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       g.lineCap = 'round'
       // 0: ordinary, 1: dimmed (outside the search), 2: lit (touches the focused node)
       const classOf = (a: number, b: number) => (focus >= 0 && (a === focus || b === focus) ? 2 : hl && !hl.has(a) && !hl.has(b) ? 1 : 0)
+      // Neon style: long lines (reaching across the cloud) are drawn much fainter, so the eye sees the short local web.
+      const reach = sc.stats.radius * scale * NEON_LINK_REACH, reach2 = reach * reach
+      const far = (a: number, b: number) => (sx[a] - sx[b]) ** 2 + (sy[a] - sy[b]) ** 2 > reach2
       for (const pass of [0, 1, 2]) {
-        for (const grp of sc.edgeGroups) {
+        for (const grp of sc.edgeGroups) for (const span of neon && pass !== 2 ? [0, 1] : [-1]) {
           let any = false
           g.beginPath()
           for (let k = 0; k < grp.pairs.length; k += 2) {
             const a = grp.pairs[k], b = grp.pairs[k + 1]
             if (classOf(a, b) !== pass || off(a, b)) continue
+            if (span >= 0 && far(a, b) !== (span === 1)) continue
             g.moveTo(sx[a], sy[a])
             g.lineTo(sx[b], sy[b])
             any = true
@@ -808,7 +821,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
               g.stroke()
               g.strokeStyle = flat ? grey : grp.css
             }
-            g.globalAlpha = alpha
+            g.globalAlpha = alpha * (span === 1 ? NEON_FAR_ALPHA : 1)
             g.lineWidth = width * (grp.link ? (neon ? 1.15 : 1.4) : neon ? 0.85 : 1)
             g.stroke()
           }
@@ -898,7 +911,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         const full = !flat || i === focus || hub(i)
         if (!full && (low || kind !== 'item' || leaf(i))) continue
         const halo = full ? r * (kind === 'folder' ? 2.6 : neon ? 3 : 3.4) * (i === focus ? 1.5 : 1) : r * (neon ? 2.1 : 2.4)
-        const bloom = stars ? (full ? 0.6 : 0.4) : neon ? (full ? 0.55 : 0.5) : 1
+        const bloom = stars ? (full ? 0.6 : 0.4) : neon ? (full ? 0.7 : 0.65) : 1
         g.globalAlpha = (dimmed(i) ? 0.15 : 1) * (kind === 'tag' ? 0.5 : 0.8) * bloom * twinkle(i)
         g.drawImage(sc.sprites[i], sx[i] - halo, sy[i] - halo, halo * 2, halo * 2)
       }
@@ -1255,7 +1268,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       sc.flight = null
       if (drag.node >= 0) {
         const n = sc.layout.nodes[drag.node]
-        const at = unplace(p.x + drag.grab.x, p.y + drag.grab.y, sc.looks[drag.node], sc.placed.f[drag.node] || 1, sc.stats, sc.view, sc.angle)
+        const at = unplace(p.x + drag.grab.x, p.y + drag.grab.y, sc.looks[drag.node], sc.placed.f[drag.node] || 1, sc.stats, sc.view, sc.angle, n)
         n.x = at.x
         n.y = at.y
         sc.layout.reheat(DRAG_HEAT)
@@ -1365,12 +1378,15 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     sc.layout = layout
     const degrees = layout.nodes.filter((n) => n.node.kind === 'item').map((n) => n.degree).sort((a, b) => b - a)
     sc.hubDegree = Math.max(MIN_HUB_DEGREE, degrees[Math.floor(degrees.length * HUB_SHARE)] ?? Infinity)
-    sc.looks = layout.nodes.map(lookOf)
     sc.neighbours = layout.nodes.map(() => [])
     for (const e of layout.edges) {
       sc.neighbours[e.a].push(e.b)
       sc.neighbours[e.b].push(e.a)
     }
+    // Linked notes share a depth, so their lines stay short as the ball turns.
+    // Depth fills a ball, linked notes beside each other, so the 3D view is a sphere with short lines.
+    const depth = ballDepths(layout.nodes, sc.neighbours, layout.nodes.map((n) => n.node.kind === 'item'), cloudStats(layout.nodes))
+    sc.looks = layout.nodes.map((n, i) => ({ ...lookOf(n), zr: depth[i] }))
     // Busiest first, once per layout, so labels never sort in the frame loop.
     const busier = (a: number, b: number) => layout.nodes[b].degree - layout.nodes[a].degree || a - b
     for (const list of sc.neighbours) list.sort(busier)
@@ -1412,6 +1428,14 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [groupColors])
   useEffect(() => kickRef.current(), [display])
+  // The neon style has its own, more vivid colours.
+  const style = (display ?? CANVAS_DISPLAY).style
+  useEffect(() => {
+    if (!sceneRef.current.layout.nodes.length) return
+    restyle()
+    kickRef.current()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [style])
 
   // Atlas: one scene per data, theme-independent colours and view switch; the previous scene's focus carries over.
   useEffect(() => {

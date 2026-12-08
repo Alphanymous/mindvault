@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CloudNode } from '../core/cloudLayout'
 import { hash01 } from '../core/hash'
-import { SWAY, cloudStats, fitView, lookOf, newPlaced, pick, place, placePoint, sizeOf, unplace, type Frame } from './cloudGeometry'
+import { SWAY, cloudStats, fitView, lookOf, newPlaced, pick, place, placePoint, sizeOf, ballDepths, depthAt, unplace, type Frame } from './cloudGeometry'
 
 function cloud(count: number, spreadX = 300, spreadY = 200): CloudNode[] {
   return Array.from({ length: count }, (_, i) => ({
@@ -54,10 +54,67 @@ describe('projection', () => {
     const view = { x: 120, y: -40, scale: 1.7 }, angle = 0.3, out = newPlaced(nodes.length)
     place(nodes, looks, s, view, angle, 1, 0, false, out)
     nodes.forEach((n, i) => {
-      const back = unplace(out.sx[i], out.sy[i], looks[i], out.f[i], s, view, angle)
+      const back = unplace(out.sx[i], out.sy[i], looks[i], out.f[i], s, view, angle, n)
       expect(back.x).toBeCloseTo(n.x, 6)
       expect(back.y).toBeCloseTo(n.y, 6)
     })
+  })
+
+  it('turns the cloud as a ball: seen from the side it is as round as from the front', () => {
+    // a uniform disc of notes, like a settled cloud
+    const nodes = cloud(1500).map((n, i) => {
+      const a = hash01(`d${i}`, 1) * Math.PI * 2, r = 200 * Math.sqrt(hash01(`d${i}`, 2))
+      return { ...n, x: Math.cos(a) * r, y: Math.sin(a) * r }
+    })
+    const looks = nodes.map(lookOf), s = cloudStats(nodes), out = newPlaced(nodes.length)
+    const span = (v: Float64Array) => {
+      const sorted = [...v].sort((a, b) => a - b)
+      return sorted[Math.floor(sorted.length * 0.98)] - sorted[Math.floor(sorted.length * 0.02)]
+    }
+    place(nodes, looks, s, { x: 0, y: 0, scale: 1 }, Math.PI / 2, 1, 0, false, out)
+    expect(span(out.sx) / span(out.sy)).toBeGreaterThan(0.8)
+    // a note on the rim has almost no depth, one in the middle can be deep
+    const rim = placePoint(200, 0, 1, s, { x: 0, y: 0, scale: 1 }, Math.PI / 2, 1)
+    const mid = placePoint(0, 0, 1, s, { x: 0, y: 0, scale: 1 }, Math.PI / 2, 1)
+    expect(Math.abs(rim.x)).toBeLessThan(Math.abs(mid.x) * 0.35)
+  })
+
+  it('fills a ball with depth, linked notes near each other, so it is round from every side', () => {
+    // a uniform disc of notes; each links to a few of its nearest neighbours on screen, as a settled layout does
+    const nodes = cloud(800).map((n, i) => {
+      const a = hash01(`d${i}`, 1) * Math.PI * 2, r = 200 * Math.sqrt(hash01(`d${i}`, 2))
+      return { ...n, x: Math.cos(a) * r, y: Math.sin(a) * r }
+    })
+    const neighbours: number[][] = nodes.map(() => [])
+    nodes.forEach((n, i) => {
+      const near = nodes.map((m, j) => [Math.hypot(m.x - n.x, m.y - n.y), j]).sort((a, b) => a[0] - b[0]).slice(1, 3)
+      for (const [, j] of near) { neighbours[i].push(j); neighbours[j].push(i) }
+    })
+    const s = cloudStats(nodes), items = nodes.map(() => true)
+    const zr = ballDepths(nodes, neighbours, items, s)
+    expect(zr.every((v) => v >= -1 && v <= 1)).toBe(true)
+    expect(ballDepths(nodes, neighbours, items, s)).toEqual(zr)
+    // the ball is filled: depth spreads front to back, about as much as random depth would
+    expect(Math.sqrt(zr.reduce((sum, v) => sum + v * v, 0) / zr.length)).toBeGreaterThan(0.4)
+    // linked notes sit closer in depth than random pairs
+    const depth = (i: number) => depthAt(s, nodes[i].x, nodes[i].y, zr[i])
+    let linked = 0, k = 0, random = 0
+    nodes.forEach((_, i) => { for (const j of neighbours[i]) { linked += Math.abs(depth(i) - depth(j)); k++ } random += Math.abs(depth(i) - depth((i * 7919) % nodes.length)) })
+    expect(linked / k).toBeLessThan((random / nodes.length) * 0.5)
+    // from the side it is about as wide as it is tall
+    const looks = nodes.map((n, i) => ({ ...lookOf(n), zr: zr[i] })), out = newPlaced(nodes.length)
+    place(nodes, looks, s, { x: 0, y: 0, scale: 1 }, Math.PI / 2, 1, 0, false, out)
+    const span = (v: Float64Array) => {
+      const sorted = [...v].sort((a, b) => a - b)
+      return sorted[Math.floor(sorted.length * 0.98)] - sorted[Math.floor(sorted.length * 0.02)]
+    }
+    expect(span(out.sx) / span(out.sy)).toBeGreaterThan(0.8)
+  })
+
+  it('gives a hub the mean depth of its notes', () => {
+    const nodes = [{ id: 'a', x: -10, y: 0 }, { id: 'b', x: 10, y: 0 }, { id: 'hub', x: 0, y: 0 }]
+    const zr = ballDepths(nodes, [[2], [2], [0, 1]], [true, true, false], { mx: 0, my: 0, radius: 100 })
+    expect(zr[2]).toBeCloseTo((zr[0] + zr[1]) / 2, 9)
   })
 
   it('sizes notes 70 / 25 / 5 % small, medium, large', () => {
