@@ -4,8 +4,13 @@
  */
 import { DEFAULT_FORCES, type Forces } from '../core/cloudLayout'
 
-/** `stars`: small crisp dots with bright hubs and faint lines, like a star map. `glow`: soft glowing orbs and region haze. */
-export type GraphStyle = 'stars' | 'glow'
+/**
+ * `neon`: a calm dark sky, thin grey lines and small vivid dots, with white hubs and quiet grey leaves, like Obsidian's graph.
+ * `stars`: small crisp dots with bright hubs and faint lines on a galaxy backdrop, like a star map.
+ * `glow`: soft glowing orbs and region haze.
+ */
+export type GraphStyle = 'neon' | 'stars' | 'glow'
+const STYLES: readonly GraphStyle[] = ['neon', 'stars', 'glow']
 
 export interface GraphDisplay {
   style: GraphStyle
@@ -24,7 +29,7 @@ export interface GraphGroup { id: string; query: string; color: string }
 
 export interface GraphPrefs { display: GraphDisplay; forces: Forces; groups: GraphGroup[] }
 
-export const DEFAULT_DISPLAY: GraphDisplay = { style: 'stars', arrows: false, textFade: 0, nodeSize: 1, linkWidth: 1 }
+export const DEFAULT_DISPLAY: GraphDisplay = { style: 'neon', arrows: false, textFade: 0, nodeSize: 1, linkWidth: 1 }
 export const DEFAULT_PREFS: GraphPrefs = { display: DEFAULT_DISPLAY, forces: DEFAULT_FORCES, groups: [] }
 
 /** Slider ranges; the panel and the loader share them so a stored value can never leave the range. */
@@ -42,6 +47,8 @@ export const RANGES = {
 export const GROUP_COLORS = ['#3d91ff', '#45fda1', '#ff5365', '#ffb547', '#b98cff', '#55b9fc', '#fb6579', '#d3e1ee']
 
 const KEY = 'mv.graph.prefs'
+/** Version of the stored prefs. Before 2 there was no neon style, and `stars` was simply the default. */
+const PREFS_VERSION = 2
 const MAX_GROUPS = 12
 const HEX = /^#[0-9a-f]{6}$/i
 
@@ -56,7 +63,7 @@ export function cleanPrefs(raw: unknown): GraphPrefs {
   const groups = Array.isArray(o.groups) ? o.groups : []
   return {
     display: {
-      style: d.style === 'glow' ? 'glow' : 'stars',
+      style: cleanStyle(d.style, o.v === PREFS_VERSION),
       arrows: d.arrows === true,
       textFade: clamp(d.textFade, RANGES.textFade, DEFAULT_DISPLAY.textFade),
       nodeSize: clamp(d.nodeSize, RANGES.nodeSize, DEFAULT_DISPLAY.nodeSize),
@@ -76,6 +83,12 @@ export function cleanPrefs(raw: unknown): GraphPrefs {
   }
 }
 
+function cleanStyle(raw: unknown, current: boolean): GraphStyle {
+  const style = STYLES.find((s) => s === raw) ?? DEFAULT_DISPLAY.style
+  // Older prefs stored `stars` because it was the default, not a choice: they get the new default.
+  return !current && style === 'stars' ? DEFAULT_DISPLAY.style : style
+}
+
 export function loadPrefs(): GraphPrefs {
   try {
     const s = localStorage.getItem(KEY)
@@ -87,7 +100,7 @@ export function loadPrefs(): GraphPrefs {
 
 export function savePrefs(p: GraphPrefs) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(p))
+    localStorage.setItem(KEY, JSON.stringify({ ...p, v: PREFS_VERSION }))
   } catch {
     /* private mode or full storage: the settings last for this visit */
   }

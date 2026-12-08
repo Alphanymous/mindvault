@@ -35,6 +35,7 @@ import {
   drawBrightSky,
   drawItemShape,
   drawLabelPill,
+  drawLabelText,
   drawRegionName,
   drawRipple,
   easeInOut,
@@ -44,7 +45,9 @@ import {
   kindColor,
   makeDust,
   makeSky,
+  muteColor,
   paintBackdrop,
+  paintNeonBackdrop,
   pillFont,
   readPalette,
   regionFont,
@@ -89,6 +92,8 @@ interface Props {
 const CANVAS_DISPLAY: GraphDisplay = { ...DEFAULT_DISPLAY, style: 'glow' }
 /** Stars style: lines are a quiet grey (lit ones keep their colour), and the busiest notes count as hubs. */
 const STAR_LINK = 'rgb(150,162,186)'
+/** Neon style: lines a cool grey, quieter than the stars style's, so the coloured dots carry the picture. */
+const NEON_LINK = 'rgb(118,128,150)'
 const HUB_SHARE = 0.08
 const MIN_HUB_DEGREE = 3
 /** Text fade: names wait for this much more (or less) zoom at the slider's ends. */
@@ -136,6 +141,8 @@ interface Scene {
   colors: RGB[]
   /** Per node, worked out once per data or theme change: its colour as CSS and its glow sprite. */
   css: string[]
+  /** Neon style: each node's colour pulled towards grey, for leaves (notes with one link or none). */
+  muted: string[]
   sprites: HTMLCanvasElement[]
   /** Every node, busiest first (neighbour lists are sorted the same way). */
   ranked: Int32Array
@@ -181,7 +188,7 @@ type DevWindow = Window & { __graphSettledAt?: number; __graphPerf?: { drawMs: n
 function emptyScene(): Scene {
   return {
     layout: createCloudLayout({ nodes: [], edges: [] }),
-    looks: [], colors: [], css: [], sprites: [], ranked: new Int32Array(0), regionOfNode: new Int32Array(0), regionNames: [], regionColors: [], neighbours: [], edgeGroups: [],
+    looks: [], colors: [], css: [], muted: [], sprites: [], ranked: new Int32Array(0), regionOfNode: new Int32Array(0), regionNames: [], regionColors: [], neighbours: [], edgeGroups: [],
     placed: newPlaced(0), order: [], stats: { mx: 0, my: 0, radius: 1 }, angle: 0,
     highlight: null, selectedId: undefined, selected: -1, hover: -1,
     view: { x: 0, y: 0, scale: 1 }, fitScale: 1, autoFit: true, fitted: false, flight: null,
@@ -239,6 +246,10 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       return sc.regionOfNode[i] >= 0 ? sc.regionColors[sc.regionOfNode[i]] : kindColor(pal, n.node)
     })
     sc.css = sc.colors.map((c) => `rgb(${c[0]},${c[1]},${c[2]})`)
+    sc.muted = sc.colors.map((c) => {
+      const m = muteColor(c)
+      return `rgb(${m[0]},${m[1]},${m[2]})`
+    })
     sc.sprites = sc.colors.map((c) => glowSprite(c))
     // Lines take the colour of the node they leave from; direct [[links]] a little brighter.
     const groups = new Map<string, EdgeGroup>()
@@ -393,6 +404,8 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
     const sky = makeSky(isCompact() ? 60 : 260)
     const dust: Dust[] = makeDust(isCompact() ? 70 : 240)
     let backdrop: HTMLCanvasElement | null = null
+    /** Style the backdrop was painted for; the neon style has its own calm sky. */
+    let backdropNeon = false
     let raf = 0
     let alive = true
     let visible = true
@@ -416,7 +429,8 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
 
     const repaint = () => {
       const { w, h, dpr } = sizeRef.current
-      backdrop = paintBackdrop(w, h, dpr, (paletteRef.current ??= readPalette()), sky, isCompact())
+      backdropNeon = propsRef.current.display.style === 'neon'
+      backdrop = backdropNeon ? paintNeonBackdrop(w, h, dpr, sky) : paintBackdrop(w, h, dpr, (paletteRef.current ??= readPalette()), sky, isCompact())
     }
     const resize = () => {
       const r = wrap.getBoundingClientRect()
@@ -679,6 +693,12 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       const zoom = scale / (sc.fitScale || 1)
       const disp = propsRef.current.display
       const stars = disp.style === 'stars'
+      const neon = disp.style === 'neon'
+      /** Stars and neon share the quiet grey lines and leave out the region haze. */
+      const flat = stars || neon
+      /** Neon style: a note with one link or none is a quiet grey leaf. */
+      const leaf = (i: number) => neon && nodes[i].node.kind === 'item' && nodes[i].degree <= 1 && !hub(i)
+      if (neon !== backdropNeon) repaint()
       const radius = (i: number) => sizeOf(sc.looks[i], scale, f[i]) * disp.nodeSize
       const hub = (i: number) => nodes[i].node.kind === 'item' && nodes[i].degree >= sc.hubDegree
 
@@ -689,7 +709,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       else g.clearRect(0, 0, canvas.width, canvas.height)
       g.setTransform(dpr, 0, 0, dpr, 0, 0)
       // foreground sky stars: flared, and twinkling unless motion is reduced
-      if (!low) drawBrightSky(g, sky, w, h, ambient ? t : null)
+      if (!low && !neon) drawBrightSky(g, sky, w, h, ambient ? t : null)
       // Twinkle: every star breathes a little, each at its own pace (steady with reduced motion).
       const twinkle = (i: number) => (ambient ? 0.8 + 0.2 * Math.sin(t * (1.1 + (i % 7) * 0.17) + ((i * 7.31) % 6.283)) : 1)
 
@@ -700,7 +720,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
 
       // dust: faint specks around the cloud that sway with it
       g.globalCompositeOperation = 'lighter'
-      if (count && !low) {
+      if (count && !low && !neon) {
         g.fillStyle = 'rgb(190,205,225)'
         const R = sc.stats.radius
         for (const d of dust) {
@@ -731,7 +751,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         const cx = ax[r] / an[r], cy = ay[r] / an[r]
         const reach = Math.max(28, Math.sqrt(a2[r] / an[r]) * 2.4)
         if (cx < -reach || cx > w + reach || cy < -reach || cy > h + reach) continue
-        if (!stars) {
+        if (!flat) {
           g.globalAlpha = near || hl ? 0.35 : compactMode ? 0.7 : 0.85
           g.drawImage(hazeSprite(sc.regionColors[r]), cx - reach, cy - reach, reach * 2, reach * 2)
         }
@@ -759,7 +779,8 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
             any = true
           }
           if (!any) continue
-          g.strokeStyle = stars && pass !== 2 ? STAR_LINK : grp.css
+          const grey = neon ? NEON_LINK : STAR_LINK
+          g.strokeStyle = flat && pass !== 2 ? grey : grp.css
           if (pass === 2) {
             // lit lines: a wide soft glow, the line itself, then light flowing along it towards the focus
             g.globalAlpha = 0.22
@@ -777,18 +798,18 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
               g.setLineDash([])
             }
           } else {
-            const base = (grp.link ? (focus >= 0 ? 0.15 : 0.5) : focus >= 0 ? 0.05 : quiet) * (stars ? 0.7 : 1)
+            const base = (grp.link ? (focus >= 0 ? 0.12 : 0.42) : focus >= 0 ? 0.05 : quiet) * (stars ? 0.7 : neon ? 0.5 : 1)
             const alpha = pass === 1 ? base * 0.25 : base
-            if (pass === 0 && !low && edgeCount < EDGE_GLOW_LIMIT) {
+            if (pass === 0 && !low && !neon && edgeCount < EDGE_GLOW_LIMIT) {
               // a soft glow under each line, in the line's own colour, so the web reads as light
               g.strokeStyle = grp.css
               g.globalAlpha = alpha * (grp.link ? 0.4 : 0.28)
               g.lineWidth = width * (grp.link ? 5 : 3.5)
               g.stroke()
-              g.strokeStyle = stars ? STAR_LINK : grp.css
+              g.strokeStyle = flat ? grey : grp.css
             }
             g.globalAlpha = alpha
-            g.lineWidth = width * (grp.link ? 1.4 : 1)
+            g.lineWidth = width * (grp.link ? (neon ? 1.15 : 1.4) : neon ? 0.85 : 1)
             g.stroke()
           }
         }
@@ -805,7 +826,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
           const ux = dx / d, uy = dy / d, tx = sx[e.b] - ux * gap, ty = sy[e.b] - uy * gap
           const pass = classOf(e.a, e.b)
           g.globalAlpha = pass === 2 ? 0.95 : pass === 1 ? 0.12 : focus >= 0 ? 0.2 : 0.6
-          g.fillStyle = stars && pass !== 2 ? STAR_LINK : sc.css[e.a]
+          g.fillStyle = flat && pass !== 2 ? (neon ? NEON_LINK : STAR_LINK) : sc.css[e.a]
           g.beginPath()
           g.moveTo(tx, ty)
           g.lineTo(tx - ux * head * 1.6 - uy * head * 0.7, ty - uy * head * 1.6 + ux * head * 0.7)
@@ -816,7 +837,7 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
       }
 
       // travelling pulses along connections, like signals passing between notes
-      if (ambient && edgeCount && !compactMode && !low) {
+      if (ambient && edgeCount && !compactMode && !low && !neon) {
         const step = Math.min(0.1, Math.max(0, (now - lastDraw) / 1000))
         if (sc.signals.length !== Math.min(SIGNALS, edgeCount)) {
           sc.signals = Array.from({ length: Math.min(SIGNALS, edgeCount) }, (_, k) => ({
@@ -873,14 +894,16 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         const r = radius(i)
         if (!visibleNode(i, r) || (low && kind === 'item' && r < 3 && i !== focus)) continue
         // Stars style: every star gets a small bloom; hubs and the focus a full glow. The crisp dot is drawn on top.
-        const full = !stars || i === focus || hub(i)
-        if (!full && (low || kind !== 'item')) continue
-        const halo = full ? r * (kind === 'folder' ? 2.6 : 3.4) * (i === focus ? 1.5 : 1) : r * 2.4
-        g.globalAlpha = (dimmed(i) ? 0.15 : 1) * (kind === 'tag' ? 0.5 : 0.8) * (stars ? (full ? 0.6 : 0.4) : 1) * twinkle(i)
+        // Neon style: a tight halo on coloured dots, a wider one on hubs and the focus, none on grey leaves.
+        const full = !flat || i === focus || hub(i)
+        if (!full && (low || kind !== 'item' || leaf(i))) continue
+        const halo = full ? r * (kind === 'folder' ? 2.6 : neon ? 3 : 3.4) * (i === focus ? 1.5 : 1) : r * (neon ? 2.1 : 2.4)
+        const bloom = stars ? (full ? 0.6 : 0.4) : neon ? (full ? 0.55 : 0.5) : 1
+        g.globalAlpha = (dimmed(i) ? 0.15 : 1) * (kind === 'tag' ? 0.5 : 0.8) * bloom * twinkle(i)
         g.drawImage(sc.sprites[i], sx[i] - halo, sy[i] - halo, halo * 2, halo * 2)
       }
       // lens flares on the busiest stars and the focus, turning slowly
-      if (!lite && !low) {
+      if (!lite && !low && !neon) {
         let shown = 0
         const flare = (i: number) => {
           const r = radius(i)
@@ -915,6 +938,21 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
           const side = Math.max(1.6, r)
           g.fillStyle = css
           g.fillRect(sx[i] - side / 2, sy[i] - side / 2, side, side)
+        } else if (neon && n.kind === 'item') {
+          // a small vivid dot; a hub is a larger white dot with a thin ring in its colour; a leaf a quiet grey dot
+          const big = hub(i)
+          const quiet = leaf(i)
+          g.fillStyle = big ? 'rgb(248,250,253)' : quiet ? sc.muted[i] : css
+          g.globalAlpha = alpha * (quiet ? 0.8 : 1)
+          g.beginPath()
+          g.arc(sx[i], sy[i], Math.max(1.2, r * (big ? 1 : quiet ? 0.5 : 0.68)), 0, Math.PI * 2)
+          g.fill()
+          if (big) {
+            g.strokeStyle = css
+            g.globalAlpha = alpha * 0.85
+            g.lineWidth = Math.max(1, r * 0.2)
+            g.stroke()
+          }
         } else if (stars && n.kind === 'item') {
           // a dot in its colour; a hub is a bright white dot ringed in its colour
           const big = hub(i)
@@ -976,26 +1014,28 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         g.beginPath()
         g.arc(sx[i], sy[i], Math.max(7, radius(i) * 1.7) + (calm ? 0 : Math.sin(t * 3) * 0.8), 0, Math.PI * 2)
         g.stroke()
-        // a targeting reticle: two arcs turning in opposite directions and four ticks
-        const ring = Math.max(13, radius(i) * 2.9)
-        const spin = calm ? 0 : t * 0.9
-        g.strokeStyle = sc.css[i]
-        g.globalAlpha = 0.85
-        g.lineWidth = 1.2
-        for (const [from, dir] of [[0, 1], [Math.PI, 1], [Math.PI / 2, -1], [-Math.PI / 2, -1]] as const) {
-          const r = dir > 0 ? ring : ring + 5
-          const a = from + spin * dir
-          g.beginPath()
-          g.arc(sx[i], sy[i], r, a - 0.55, a + 0.55)
-          g.stroke()
-        }
-        g.globalAlpha = 0.7
-        for (let k = 0; k < 4; k++) {
-          const a = (k * Math.PI) / 2 + Math.PI / 4 - spin * 0.5
-          g.beginPath()
-          g.moveTo(sx[i] + Math.cos(a) * (ring + 9), sy[i] + Math.sin(a) * (ring + 9))
-          g.lineTo(sx[i] + Math.cos(a) * (ring + 14), sy[i] + Math.sin(a) * (ring + 14))
-          g.stroke()
+        // a targeting reticle: two arcs turning in opposite directions and four ticks (not in the calm neon style)
+        if (!neon) {
+          const ring = Math.max(13, radius(i) * 2.9)
+          const spin = calm ? 0 : t * 0.9
+          g.strokeStyle = sc.css[i]
+          g.globalAlpha = 0.85
+          g.lineWidth = 1.2
+          for (const [from, dir] of [[0, 1], [Math.PI, 1], [Math.PI / 2, -1], [-Math.PI / 2, -1]] as const) {
+            const r = dir > 0 ? ring : ring + 5
+            const a = from + spin * dir
+            g.beginPath()
+            g.arc(sx[i], sy[i], r, a - 0.55, a + 0.55)
+            g.stroke()
+          }
+          g.globalAlpha = 0.7
+          for (let k = 0; k < 4; k++) {
+            const a = (k * Math.PI) / 2 + Math.PI / 4 - spin * 0.5
+            g.beginPath()
+            g.moveTo(sx[i] + Math.cos(a) * (ring + 9), sy[i] + Math.sin(a) * (ring + 9))
+            g.lineTo(sx[i] + Math.cos(a) * (ring + 14), sy[i] + Math.sin(a) * (ring + 14))
+            g.stroke()
+          }
         }
         g.globalAlpha = 1
       }
@@ -1027,7 +1067,8 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         const i = sc.layout.index.get(l.id)!
         const strong = l.size === LABEL_SIZE.strong || l.size === LABEL_SIZE.hub
         g.globalAlpha = l.priority >= 990 ? 1 : dimmed(i) ? 0.4 : l.priority >= 800 ? 0.95 : 0.85
-        drawLabelPill(g, l.text, l.box.x + l.box.w / 2, l.box.y, l.size, sc.colors[i], strong)
+        if (neon) drawLabelText(g, l.text, l.box.x + l.box.w / 2, l.box.y, l.size, strong)
+        else drawLabelPill(g, l.text, l.box.x + l.box.w / 2, l.box.y, l.size, sc.colors[i], strong)
       }
       g.globalAlpha = 1
       if (import.meta.env.DEV) (window as DevWindow).__graphLabels = labels

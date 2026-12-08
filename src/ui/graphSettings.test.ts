@@ -14,6 +14,17 @@ describe('cleanPrefs', () => {
     expect(p.forces).toMatchObject({ repel: 2, center: 1 })
   })
 
+  it('defaults to the neon style and keeps a style picked since it arrived', () => {
+    expect(DEFAULT_PREFS.display.style).toBe('neon')
+    expect(cleanPrefs({ v: 2, display: { style: 'stars' } }).display.style).toBe('stars')
+    expect(cleanPrefs({ v: 2, display: { style: 'neon' } }).display.style).toBe('neon')
+  })
+
+  it('moves prefs saved before the neon style from the old stars default to neon', () => {
+    expect(cleanPrefs({ display: { style: 'stars' } }).display.style).toBe('neon')
+    expect(cleanPrefs({ display: { style: 'glow' } }).display.style).toBe('glow')
+  })
+
   it('drops groups with a bad colour or missing fields', () => {
     const p = cleanPrefs({ groups: [{ id: 'a', query: '#ai', color: '#FF0000' }, { id: 'b', query: 'x', color: 'red' }, { query: 'y', color: '#00ff00' }] })
     expect(p.groups).toEqual([{ id: 'a', query: '#ai', color: '#ff0000' }])

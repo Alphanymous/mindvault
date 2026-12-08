@@ -383,6 +383,7 @@ export function GraphView({ focus }: { focus?: string }) {
           <details className="gs-section" open>
             <summary>Display</summary>
             <div className="gs-seg" role="group" aria-label="Style">
+              <button className={prefs.display.style === 'neon' ? 'on' : ''} aria-pressed={prefs.display.style === 'neon'} onClick={() => setDisplay({ style: 'neon' })}>Neon</button>
               <button className={prefs.display.style === 'stars' ? 'on' : ''} aria-pressed={prefs.display.style === 'stars'} onClick={() => setDisplay({ style: 'stars' })}>Stars</button>
               <button className={prefs.display.style === 'glow' ? 'on' : ''} aria-pressed={prefs.display.style === 'glow'} onClick={() => setDisplay({ style: 'glow' })}>Glow</button>
             </div>
@@ -409,7 +410,9 @@ export function GraphView({ focus }: { focus?: string }) {
           </details>
 
           <p className="muted small">
-            {prefs.display.style === 'stars'
+            {prefs.display.style === 'neon'
+              ? 'Color = region or group. White dots are hubs, your busiest notes; grey dots have one link or none.'
+              : prefs.display.style === 'stars'
               ? 'Color = region or group. Bright white stars are hubs, your busiest notes.'
               : 'Color = region or group. Shape = kind: dot note, ring web page, double ring PDF, cross prompt, square file.'}{' '}
             In 3D Space, drag to turn the cloud and pinch or scroll to zoom.

@@ -284,6 +284,37 @@ export function paintBackdrop(w: number, h: number, dpr: number, pal: Palette, s
   return bg
 }
 
+/**
+ * The neon style's backdrop: a calm deep navy, a touch lighter in the middle and darker at the corners, and a few
+ * faint distant stars. No galaxy band, gas or flares, so the graph itself is what catches the eye.
+ */
+export function paintNeonBackdrop(w: number, h: number, dpr: number, sky: Sky[]): HTMLCanvasElement {
+  const bg = document.createElement('canvas')
+  bg.width = Math.max(2, Math.round(w * dpr))
+  bg.height = Math.max(2, Math.round(h * dpr))
+  const g = bg.getContext('2d')!
+  g.scale(dpr, dpr)
+  const base = g.createRadialGradient(w * 0.5, h * 0.5, 0, w * 0.5, h * 0.5, Math.hypot(w, h) * 0.6)
+  base.addColorStop(0, 'rgb(17,21,30)')
+  base.addColorStop(0.65, 'rgb(12,15,22)')
+  base.addColorStop(1, 'rgb(7,9,14)')
+  g.fillStyle = base
+  g.fillRect(0, 0, w, h)
+  for (const s of sky) {
+    g.globalAlpha = s.alpha * 0.45
+    g.fillStyle = `rgb(${s.tint[0]},${s.tint[1]},${s.tint[2]})`
+    g.fillRect(s.x * w, s.y * h, Math.min(1.2, s.size), Math.min(1.2, s.size))
+  }
+  g.globalAlpha = 1
+  return bg
+}
+
+/** A colour pulled most of the way towards a cool grey: the neon style's quiet leaves, notes with one link or none. */
+export function muteColor([r, g, b]: RGB, keep = 0.3): RGB {
+  const grey: RGB = [150, 158, 172]
+  return [Math.round(grey[0] + (r - grey[0]) * keep), Math.round(grey[1] + (g - grey[1]) * keep), Math.round(grey[2] + (b - grey[2]) * keep)]
+}
+
 /** Tilt of the galaxy band across the sky, in radians. */
 const BAND_ANGLE = -0.42
 
@@ -431,6 +462,23 @@ export function drawLabelPill(g: CanvasRenderingContext2D, text: string, x: numb
   g.textBaseline = 'middle'
   g.fillText(text, x, y + height / 2 + 0.5)
   return { x0: left, x1: left + tw + padX * 2, y0: y, y1: y + height }
+}
+
+/** The neon style's label: plain light text with a dark outline, no pill, like Obsidian's names under each dot. */
+export function drawLabelText(g: CanvasRenderingContext2D, text: string, x: number, y: number, size: number, strong: boolean) {
+  g.font = pillFont(size, strong)
+  const height = pillHeight(size)
+  const tw = g.measureText(text).width
+  const padX = pillPadX(size)
+  g.textAlign = 'center'
+  g.textBaseline = 'middle'
+  g.lineJoin = 'round'
+  g.lineWidth = 3
+  g.strokeStyle = 'rgba(8,10,16,0.9)'
+  g.strokeText(text, x, y + height / 2 + 0.5)
+  g.fillStyle = strong ? 'rgba(246,248,252,1)' : 'rgba(208,214,226,0.9)'
+  g.fillText(text, x, y + height / 2 + 0.5)
+  return { x0: x - tw / 2 - padX, x1: x + tw / 2 + padX, y0: y, y1: y + height }
 }
 
 /** Font of a label pill; label placement measures with the same font so its boxes match the drawn pills. */
