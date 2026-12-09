@@ -69,6 +69,11 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
             <button className="btn primary" onClick={onCapture}><Icon name="plus" size={16} /> Capture something</button>
             <button className="btn" onClick={async () => { const n = await addSampleNotes(); toast(n ? 'Sample notes added' : 'The sample notes are already here') }}>Add sample notes</button>
           </div>
+          <p className="muted small welcome-sync">
+            <Icon name="cloud" size={14} />{' '}
+            {window.mindvault?.pair ? 'Sync free through the Google Drive, Dropbox or OneDrive folder you already have, and pair your phone. ' : 'Mindvault on your computer too? Pair this device with it, free and with no account. '}
+            <a href={href({ name: 'settings', tab: 'sync' })}>Set up sync</a>
+          </p>
         </div>
       </div>
     )

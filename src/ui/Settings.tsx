@@ -21,25 +21,24 @@ const TABS = [
 
 function SyncTab() {
   const desktop = !!window.mindvault?.pair
-  // Your computer is the sync hub. Google Drive stays available only for people who already set it up.
+  // No-setup sync comes first: the computer is the hub for phones, and a folder your cloud app already syncs links computers.
+  // Google Drive needs your own Google Cloud client ID, so it stays folded away under Advanced.
   const { settings } = useAppState()
   const driveSetUp = !!settings.googleClientId
   return (
     <>
       {desktop ? (
         <>
-          <HostPanel />
           <FolderCard />
+          <HostPanel />
         </>
       ) : (
         <PeerPanel />
       )}
-      {driveSetUp && (
-        <details className="more-ways">
-          <summary>Google Drive (set up earlier)</summary>
-          <DriveCard />
-        </details>
-      )}
+      <details className="more-ways">
+        <summary>{driveSetUp ? 'Advanced: Google Drive (set up earlier)' : 'Advanced: Google Drive with your own Google Cloud client ID'}</summary>
+        <DriveCard />
+      </details>
     </>
   )
 }

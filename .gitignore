@@ -12,3 +12,6 @@ android/**/build
 dev-dist
 .claude
 public/ocr
+
+# Competitor review research (verbatim third-party reviews): local only, never published
+replica/

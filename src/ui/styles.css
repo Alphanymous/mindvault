@@ -515,6 +515,9 @@ input[aria-invalid='true'] { border-color: var(--danger); }
 .more-ways > summary { cursor: pointer; padding: 12px 0; font-weight: 600; color: var(--muted); }
 .more-ways[open] > summary { color: var(--text); }
 .more-ways .panel { border: 0; padding: 0 0 16px; background: transparent; }
+.welcome-sync { max-width: 460px; margin: 18px auto 0; text-align: center; line-height: 1.5; }
+.welcome-sync .icon { vertical-align: -2px; }
+.welcome-sync a { color: var(--accent); font-weight: 600; white-space: nowrap; }
 .path-line { display: flex; align-items: center; gap: 8px; margin: 0; word-break: break-all; }
 
 /* ---------- galaxy graph ---------- */
