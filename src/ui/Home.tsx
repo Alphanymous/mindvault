@@ -26,11 +26,6 @@ const CARD_CHIPS = 2
 const REGIONS = 8
 const FRESH = BUILTIN_COLLECTIONS.find((c) => c.id === 'new')!
 
-function greeting(): string {
-  const h = new Date().getHours()
-  return h < 5 ? 'Still up?' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'
-}
-
 export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): void }) {
   const { items } = useAppState()
   const usage = useUsage()
@@ -97,11 +92,11 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
       <header className="home-hero">
         <div className="home-title-row">
           <div>
-            <p className="eyebrow">{greeting()}</p>
-            <h1>Your vault</h1>
+            <p className="eyebrow">Neural Atlas</p>
+            <h1>Vault Constellation</h1>
           </div>
           <span className="linked-pill mono" title="Notes with at least one link">
-            <i className="live-dot" aria-hidden="true" /> {pulse.linkedPct}% linked
+            <i className="live-dot" aria-hidden="true" /> {pulse.linkedPct}% synthesized
           </span>
         </div>
         <p className="sub">
@@ -126,14 +121,14 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
       </header>
 
       <div className="stat-grid">
-        <Stat label="Items" icon="cluster" value={pulse.notes} href={href({ name: 'library' })}
+        <Stat label="Total Nodes" icon="cluster" value={pulse.notes} href={href({ name: 'library' })}
           note={pulse.addedThisWeek ? <em className="up">+{pulse.addedThisWeek} this week</em> : 'none new this week'} />
-        <Stat label="Connections" icon="link" value={pulse.links} href={href({ name: 'graph' })}
-          note={`${pulse.avgLinks} per note`} />
-        <Stat label="Captured today" icon="bolt" value={pulse.capturedToday} href={href({ name: 'library', c: 'this-week' })}
+        <Stat label="Synapses" icon="link" value={pulse.links} href={href({ name: 'graph' })}
+          note={`${pulse.avgLinks}x per node`} />
+        <Stat label="Ingested Today" icon="bolt" value={pulse.capturedToday} href={href({ name: 'library', c: 'this-week' })}
           note={pulse.capturedToday === 1 ? 'item' : 'items'} />
-        <Stat label="Unlinked" icon="pulse" value={pulse.unlinked.length} href={lonely ? href({ name: 'item', id: lonely.id }) : href({ name: 'graph' })}
-          note={pulse.unlinked.length ? 'notes on their own' : <em className="up">all linked</em>} />
+        <Stat label="Orphans" icon="pulse" value={pulse.unlinked.length} href={lonely ? href({ name: 'item', id: lonely.id }) : href({ name: 'graph' })}
+          note={pulse.unlinked.length ? 'awaiting a weave' : <em className="up">all woven</em>} />
       </div>
 
       {pinned.length > 0 && (
@@ -148,7 +143,7 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
 
       {regions.length > 1 && (
         <nav className="home-regions" aria-label="Regions">
-          <a className="region-chip on" href={href({ name: 'library' })}><i className="all" /> All <small className="mono">{starCount}</small></a>
+          <a className="region-chip on" href={href({ name: 'library' })}><i className="all" /> All Nodes <small className="mono">{starCount}</small></a>
           {regions.map((r) => (
             <a key={r.name} className="region-chip" href={href({ name: 'library', folder: r.name })}>
               <i style={{ background: r.css, boxShadow: `0 0 8px ${r.css}` }} /> {r.name} <small className="mono">{r.count}</small>
@@ -159,7 +154,7 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
 
       <section className="panel galaxy-panel">
         <GraphCanvas ref={preview} data={galaxy} selectedId={null} onSelect={() => {}} onOpen={openNode} compact />
-        <span className="galaxy-hud glass mono"><Icon name="graph" size={13} /> {starCount} stars · {pulse.links} links</span>
+        <span className="galaxy-hud glass mono"><Icon name="graph" size={13} /> {starCount} nodes · {pulse.links} synapses</span>
         <span className="galaxy-zoom glass" role="toolbar" aria-label="Preview zoom">
           <button className="icon-btn" onClick={() => preview.current?.zoomBy(1.3)} aria-label="Zoom in"><Icon name="plus" size={16} /></button>
           <button className="icon-btn" onClick={() => preview.current?.zoomBy(1 / 1.3)} aria-label="Zoom out"><Icon name="minus" size={16} /></button>
@@ -167,7 +162,7 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
         <a className="galaxy-cta" href={href({ name: 'graph' })}><Icon name="cube" size={15} /> Explore in 3D</a>
         {focusItem && (
           <a className="galaxy-focus" href={href({ name: 'graph', focus: focusItem.id })} title={`Open the graph at “${focusItem.title}”`}>
-            <Icon name="target" size={15} /> Focus last note
+            <Icon name="target" size={15} /> Focus Active Note
           </a>
         )}
       </section>
@@ -176,8 +171,8 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
         <div className="pulse-head">
           <span className="pulse-icon" aria-hidden="true"><Icon name="pulse" size={17} /></span>
           <div>
-            <p className="eyebrow">Vault pulse</p>
-            <b>{lonely ? `${pulse.unlinked.length === 1 ? '1 note has' : `${pulse.unlinked.length} notes have`} no links yet` : 'Every note is linked'}</b>
+            <p className="eyebrow">Cognitive Pulse</p>
+            <b>Daily Synthesis Window</b>
           </div>
           {streak.days > 0 && (
             <a className={`streak-pill mono ${streak.today ? '' : 'pending'}`} href={href({ name: 'daily' })} title={streak.today ? 'Days in a row with a capture' : 'Capture something today to keep your streak'}>
@@ -188,21 +183,27 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
         {lonely ? (
           <div className="pulse-row">
             <i className="dot red" aria-hidden="true" />
-            <span>Start with <q>{lonely.title}</q>: add a [[link]] to a related note.</span>
-            <a className="btn primary small" href={href({ name: 'item', id: lonely.id })}>Link it <Icon name="link" size={14} /></a>
+            <span className="pulse-text">
+              <b>{pulse.unlinked.length} orphaned {pulse.unlinked.length === 1 ? 'thought requires' : 'thoughts require'} weaving</b>
+              <small>Connect <q>{lonely.title}</q> with a [[link]]</small>
+            </span>
+            <a className="btn primary small" href={href({ name: 'item', id: lonely.id })} title="Open the note and add a [[link]] to a related one">Weave <Icon name="sparkle" size={14} /></a>
           </div>
         ) : (
           <div className="pulse-row">
             <i className="dot green" aria-hidden="true" />
-            <span>Link new captures as they come in.</span>
+            <span className="pulse-text">
+              <b>No orphaned thoughts</b>
+              <small>Weave new ingestions as they arrive</small>
+            </span>
           </div>
         )}
       </section>
 
       <section className="captures">
         <div className="section-head">
-          <h2>Recent captures {fresh.length ? <em className="badge">{fresh.length} new</em> : null}</h2>
-          <a className="link-btn small" href={fresh.length ? href({ name: 'library', c: 'new' }) : href({ name: 'library' })}>See all <Icon name="chevron" size={13} /></a>
+          <h2>Recent Ingestions {fresh.length ? <em className="badge">{fresh.length} new</em> : null}</h2>
+          <a className="link-btn small" href={fresh.length ? href({ name: 'library', c: 'new' }) : href({ name: 'library' })}>View Stream <Icon name="chevron" size={13} /></a>
         </div>
         <div className="capture-grid">
           {latest.slice(0, CARDS).map((i) => <CaptureCard key={i.id} item={i} index={pulse.index} byId={byId} />)}
@@ -243,13 +244,13 @@ function DailyCard({ daily }: { daily?: Item }) {
   const words = daily ? wordCount(daily.content.replace(/^#\s.*$/m, '')) : 0
   const done = tasks.filter((t) => t.done).length
   const note = !daily
-    ? 'Set an intention or log a thought before the day ends.'
+    ? 'Log an ephemeral concept before sleep'
     : [tasks.length ? `${done} of ${tasks.length} intentions done` : '', `${words} ${words === 1 ? 'word' : 'words'}`].filter(Boolean).join(' · ')
   return (
     <a className="daily-cta" href={href({ name: 'daily' })}>
       <span className="icon-tile" aria-hidden="true"><Icon name="calendar" size={18} /></span>
       <span className="daily-cta-text">
-        <b>Today's daily note</b>
+        <b>Today's Daily Chronicle</b>
         <small>{note}</small>
       </span>
       <span className="btn small">Open <Icon name="external" size={14} /></span>

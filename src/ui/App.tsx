@@ -40,7 +40,7 @@ interface CaptureState {
 
 /** The page name under "Mindvault" in the phone top bar. */
 const PAGE_NAME: Partial<Record<Route['name'], string>> = {
-  home: 'Vault overview', daily: 'Daily notes', graph: 'Knowledge graph', library: 'Library',
+  home: 'Vault Graph', daily: 'Daily Notes', graph: '3D Knowledge Graph Explorer', library: 'Library',
   prompts: 'Prompts', clusters: 'Clusters', settings: 'Settings',
 }
 
@@ -305,7 +305,7 @@ export function App() {
       </main>
 
       <nav className="tabbar" aria-label="Main">
-        <TabLink route={{ name: 'home' }} active={route.name === 'home' || route.name === 'graph'} icon="graph" label="Vault" badge={freshCount} />
+        <TabLink route={{ name: 'home' }} active={route.name === 'home' || route.name === 'graph'} icon="graph" label="Graph" badge={freshCount} />
         <TabLink route={{ name: 'daily' }} active={route.name === 'daily'} icon="calendar" label="Daily" />
         <button
           className="fab"

@@ -83,6 +83,7 @@
 ## Design pass 3 (Stitch "Mindful Obsidian Glass" screens)
 
 - **Added**: phone top bar (brand, page name, capture streak, settings), streak pill in the desktop sidebar, Home vault pulse with streak (also shown when every note is linked), zoom and "Focus last note" on the Home graph preview, a today's-daily-note card at the end of Home, text-similarity % per connection in the graph inspector (closest first), and dictation in the Daily quick log.
+- **Mockup wording** on Home, Daily, Graph, the top bar and the tab bar (Neural Atlas, Synapses, Orphans, Cognitive Pulse, Weave, Recent Ingestions, Daily Chronicle, Spontaneous Capture, Synapse Explorer, Primary Synapses, Traverse Synaptic Path). Library, notes and Settings keep plain wording. "Traverse Synaptic Path" steps to the next connected note (the old Next connection button), and "Open note" moved to the open icon in the inspector header (Enter still opens); tooltips say what each control does.
 - **Verified in headless Chromium** against the dev server at 390 px and 1280 px, dark theme: layout, preview zoom, focus link, inspector scores. Unit tests cover the streak and similarity functions.
 - **Left out on purpose**: the mock's invented metrics (Cognitive Load, PageRank 0.98, "94% synthesized"), FPS / Z readouts and the user avatar; there is no real data behind them. Similarity is word overlap (TF-IDF cosine), not embeddings, so it reads low for short notes.
 - **Not checked**: light theme for the new top bar and cards, and dictation in the quick log on a real phone.
