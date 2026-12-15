@@ -3,6 +3,7 @@ import { buildRegions, regionOf } from '../core/clusters'
 import { connectionsOf, neighbourhood, previewText, searchGraph } from '../core/graphQuery'
 import { nodeRole, ROLE_LABEL } from '../core/graphRole'
 import { DEFAULT_FORCES, type Forces } from '../core/cloudLayout'
+import { buildIndex, similarity } from '../core/similarity'
 import { buildGraph } from '../core/links'
 import type { GraphNode, ItemType } from '../core/types'
 import { useAppState } from '../data/store'
@@ -21,6 +22,10 @@ const PHONE = '(max-width: 820px)'
 /** Connections the inspector lists before "View all". */
 const MAX_CONNECTIONS = 5
 const NEIGHBOURHOOD_HOPS = 2
+/** Similarity (0–100) from which a connection reads as close, then as related. */
+const CLOSE = 40
+const RELATED = 20
+const simTone = (pct: number) => (pct >= CLOSE ? 'close' : pct >= RELATED ? 'related' : 'far')
 
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input, textarea, select, [contenteditable="true"]')
 
@@ -105,7 +110,17 @@ export function GraphView({ focus }: { focus?: string }) {
 
   const node = selected ? (nodeById.get(selected) ?? null) : null
   const item = node && node.kind === 'item' ? byId.get(node.id) : undefined
-  const connections = useMemo(() => (selected ? connectionsOf(data, selected) : []), [data, selected])
+  // how alike each connected note reads (shared words, weighted by rarity): closest first
+  const simIndex = useMemo(() => buildIndex(live), [live])
+  const similar = useMemo(() => {
+    const out = new Map<string, number>()
+    if (selected && byId.has(selected)) for (const c of connectionsOf(data, selected)) if (byId.has(c.id)) out.set(c.id, Math.round(similarity(simIndex, selected, c.id) * 100))
+    return out
+  }, [data, selected, simIndex, byId])
+  const connections = useMemo(
+    () => (selected ? connectionsOf(data, selected).sort((a, b) => (similar.get(b.id) ?? -1) - (similar.get(a.id) ?? -1)) : []),
+    [data, selected, similar],
+  )
   const role = useMemo(() => (selected ? nodeRole(full, selected) : 'unlinked'), [full, selected])
 
   const open = async (n: GraphNode) => {
@@ -463,7 +478,7 @@ export function GraphView({ focus }: { focus?: string }) {
           {connections.length > 0 && (
             <>
               <div className="insp-sub">
-                <span className="caps">Direct connections ({connections.length})</span>
+                <span className="caps" title={similar.size ? 'Closest first: how alike the notes read' : undefined}>Direct connections ({connections.length})</span>
                 {connections.length > MAX_CONNECTIONS && (
                   <button className="link-btn small mono" onClick={() => setAllLinks(!allLinks)}>{allLinks ? 'Show less' : 'View all'}</button>
                 )}
@@ -471,6 +486,7 @@ export function GraphView({ focus }: { focus?: string }) {
               <ul className="insp-links">
                 {shown.map((c) => {
                   const ci = c.kind === 'item' ? byId.get(c.id) : undefined
+                  const pct = similar.get(c.id)
                   return (
                     <li key={c.id}>
                       <button onClick={() => setSelected(c.id)} title="Go to this star" data-type={c.kind === 'item' ? (c.itemType ?? 'note') : c.kind}>
@@ -479,7 +495,13 @@ export function GraphView({ focus }: { focus?: string }) {
                           <span className="insp-link-title">{c.label}</span>
                           <small className="muted">{ci ? previewText(ci.content, 70) || ci.folder : c.kind === 'ghost' ? 'Not written yet' : c.kind}</small>
                         </span>
-                        <span className="insp-link-meta mono"><b>{c.degree}</b><small>links</small></span>
+                        {pct !== undefined ? (
+                          <span className="insp-link-meta mono" title="How alike the two notes read">
+                            <b className={`sim-${simTone(pct)}`}>{pct}%</b><small>{c.degree} {c.degree === 1 ? 'link' : 'links'}</small>
+                          </span>
+                        ) : (
+                          <span className="insp-link-meta mono"><b>{c.degree}</b><small>links</small></span>
+                        )}
                       </button>
                     </li>
                   )

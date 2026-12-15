@@ -1,15 +1,16 @@
-import { Fragment, useMemo, type ReactNode } from 'react'
+import { Fragment, useMemo, useRef, type ReactNode } from 'react'
 import { applyCollection, BUILTIN_COLLECTIONS } from '../core/collections'
 import { buildRegions } from '../core/clusters'
+import { findDaily, isoDay, parseTasks, wordCount } from '../core/daily'
 import { previewText } from '../core/graphQuery'
 import { buildGraph, type LinkIndex } from '../core/links'
-import { linkCount, vaultPulse } from '../core/vaultPulse'
+import { captureStreak, linkCount, vaultPulse } from '../core/vaultPulse'
 import type { GraphNode, Item } from '../core/types'
 import { useAppState } from '../data/store'
 import { useUsage } from '../data/usage'
 import { addSampleNotes } from '../data/sample'
 import { newNote, newPrompt } from './commands'
-import { GraphCanvas } from './GraphCanvas'
+import { GraphCanvas, type GraphHandle } from './GraphCanvas'
 import { Icon } from './Icon'
 import { go, href } from './router'
 import { quickCopyPrompt, rankPrompts } from './promptActions'
@@ -46,6 +47,12 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
   const pulse = useMemo(() => vaultPulse(live), [live])
   const regions = useMemo(() => buildRegions(galaxy.nodes).sort((a, b) => b.count - a.count).slice(0, REGIONS), [galaxy])
   const starCount = galaxy.nodes.filter((n) => n.kind !== 'folder').length
+  const streak = useMemo(() => captureStreak(live), [live])
+  const preview = useRef<GraphHandle>(null)
+  // "Focus": the note you had open last, else the newest capture
+  const focusItem = recent[0] ?? latest[0]
+  const today = isoDay(Date.now())
+  const daily = findDaily(live, today)
 
   const copy = async (p: Item) => {
     const r = await quickCopyPrompt(p)
@@ -151,27 +158,46 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
       )}
 
       <section className="panel galaxy-panel">
-        <GraphCanvas data={galaxy} selectedId={null} onSelect={() => {}} onOpen={openNode} compact />
+        <GraphCanvas ref={preview} data={galaxy} selectedId={null} onSelect={() => {}} onOpen={openNode} compact />
         <span className="galaxy-hud glass mono"><Icon name="graph" size={13} /> {starCount} stars · {pulse.links} links</span>
+        <span className="galaxy-zoom glass" role="toolbar" aria-label="Preview zoom">
+          <button className="icon-btn" onClick={() => preview.current?.zoomBy(1.3)} aria-label="Zoom in"><Icon name="plus" size={16} /></button>
+          <button className="icon-btn" onClick={() => preview.current?.zoomBy(1 / 1.3)} aria-label="Zoom out"><Icon name="minus" size={16} /></button>
+        </span>
         <a className="galaxy-cta" href={href({ name: 'graph' })}><Icon name="cube" size={15} /> Explore in 3D</a>
+        {focusItem && (
+          <a className="galaxy-focus" href={href({ name: 'graph', focus: focusItem.id })} title={`Open the graph at “${focusItem.title}”`}>
+            <Icon name="target" size={15} /> Focus last note
+          </a>
+        )}
       </section>
 
-      {lonely && (
-        <section className="pulse-card">
-          <div className="pulse-head">
-            <span className="pulse-icon" aria-hidden="true"><Icon name="pulse" size={17} /></span>
-            <div>
-              <p className="eyebrow">Vault pulse</p>
-              <b>{pulse.unlinked.length === 1 ? '1 note has' : `${pulse.unlinked.length} notes have`} no links yet</b>
-            </div>
+      <section className="pulse-card">
+        <div className="pulse-head">
+          <span className="pulse-icon" aria-hidden="true"><Icon name="pulse" size={17} /></span>
+          <div>
+            <p className="eyebrow">Vault pulse</p>
+            <b>{lonely ? `${pulse.unlinked.length === 1 ? '1 note has' : `${pulse.unlinked.length} notes have`} no links yet` : 'Every note is linked'}</b>
           </div>
+          {streak.days > 0 && (
+            <a className={`streak-pill mono ${streak.today ? '' : 'pending'}`} href={href({ name: 'daily' })} title={streak.today ? 'Days in a row with a capture' : 'Capture something today to keep your streak'}>
+              <Icon name="flame" size={14} /> Streak {streak.days}d
+            </a>
+          )}
+        </div>
+        {lonely ? (
           <div className="pulse-row">
             <i className="dot red" aria-hidden="true" />
             <span>Start with <q>{lonely.title}</q>: add a [[link]] to a related note.</span>
             <a className="btn primary small" href={href({ name: 'item', id: lonely.id })}>Link it <Icon name="link" size={14} /></a>
           </div>
-        </section>
-      )}
+        ) : (
+          <div className="pulse-row">
+            <i className="dot green" aria-hidden="true" />
+            <span>Link new captures as they come in.</span>
+          </div>
+        )}
+      </section>
 
       <section className="captures">
         <div className="section-head">
@@ -205,7 +231,29 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
           )}
         </Panel>
       </div>
+
+      <DailyCard daily={daily} />
     </div>
+  )
+}
+
+/** Today's daily note: how far along it is, one tap to open it. */
+function DailyCard({ daily }: { daily?: Item }) {
+  const tasks = daily ? parseTasks(daily.content) : []
+  const words = daily ? wordCount(daily.content.replace(/^#\s.*$/m, '')) : 0
+  const done = tasks.filter((t) => t.done).length
+  const note = !daily
+    ? 'Set an intention or log a thought before the day ends.'
+    : [tasks.length ? `${done} of ${tasks.length} intentions done` : '', `${words} ${words === 1 ? 'word' : 'words'}`].filter(Boolean).join(' · ')
+  return (
+    <a className="daily-cta" href={href({ name: 'daily' })}>
+      <span className="icon-tile" aria-hidden="true"><Icon name="calendar" size={18} /></span>
+      <span className="daily-cta-text">
+        <b>Today's daily note</b>
+        <small>{note}</small>
+      </span>
+      <span className="btn small">Open <Icon name="external" size={14} /></span>
+    </a>
   )
 }
 
