@@ -47,6 +47,10 @@ npm run build        # type-check + production web build + PWA service worker
 
 Open **Settings → Add sample notes** to see a connected demo vault and graph.
 
+### Releasing
+
+Bump `"version"` in `package.json` (and `versionCode` / `versionName` in `android/app/build.gradle`) and merge it to `main`. The **Release** workflow sees a version with no tag yet, tags it `vX.Y.Z` on that commit, runs the tests, builds the web, Windows and Android bundles, and publishes them as a GitHub Release. Pushing a `v*` tag by hand, or **Run workflow** with an existing tag, still works. The tag logic is [scripts/release-tag.sh](scripts/release-tag.sh).
+
 ### Website / PWA
 
 `npm run build` produces a static site in `dist/` (relative base, so it works from any sub-path). Host it anywhere over HTTPS (GitHub Pages, Netlify, Cloudflare Pages, your own server) and use the browser's *Install* button. Add the site origin to your Google OAuth client if you want Drive sync.
