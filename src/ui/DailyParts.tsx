@@ -6,6 +6,7 @@ import { updateItem } from '../data/store'
 import { Icon } from './Icon'
 import { href } from './router'
 import { toast } from './toast'
+import { useDictation } from './useDictation'
 import { TYPE_META } from './util'
 
 const LIST_MAX = 12
@@ -27,6 +28,7 @@ export function DailyCapture({ onCommit }: { onCommit(change: (content: string) 
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
+  const voice = useDictation((chunk) => setText((t) => (t && !/\s$/.test(t) ? t + ' ' : t) + chunk))
   const commit = async () => {
     if (!text.trim() || busy) return
     setBusy(true)
@@ -54,12 +56,19 @@ export function DailyCapture({ onCommit }: { onCommit(change: (content: string) 
         placeholder="Log a thought, drop a [[link]] or a #tag…"
         aria-label="Quick log for this day"
       />
+      {voice.listening && <p className="mono small muted" aria-live="polite">{voice.interim || 'Listening…'}</p>}
+      {voice.error && <p className="small" role="alert">{voice.error}</p>}
       <div className="quick-log-bar">
         <div className="quick-log-tools lib-filters" role="toolbar" aria-label="Formatting">
           <button className="icon-btn" onClick={() => tool('**', '**', 'bold')} aria-label="Bold" title="Bold"><Icon name="bold" size={16} /></button>
           <button className="icon-btn" onClick={() => tool('> ')} aria-label="Quote" title="Quote"><Icon name="words" size={16} /></button>
           <button className="tool-word mono" onClick={() => tool('[[', ']]', 'Note')} aria-label="Link to a note" title="Link to a note"><Icon name="link" size={14} /> [[ ]]</button>
           <button className="icon-btn" onClick={() => tool('#', '', 'tag')} aria-label="Tag" title="Tag"><Icon name="hash" size={16} /></button>
+          {voice.supported && (
+            <button className={`icon-btn ${voice.listening ? 'on' : ''}`} onClick={voice.listening ? voice.stop : voice.start} aria-pressed={voice.listening} aria-label={voice.listening ? 'Stop dictating' : 'Dictate'} title={voice.listening ? 'Stop dictating' : 'Dictate'}>
+              <Icon name="mic" size={16} />
+            </button>
+          )}
         </div>
         <button className="btn primary small" onClick={() => void commit()} disabled={!text.trim() || busy} title="Add to the day (Ctrl+Enter)">
           <Icon name="arrow" size={14} /> Add

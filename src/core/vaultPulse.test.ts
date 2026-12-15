@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Item } from './types'
-import { linkCount, vaultPulse } from './vaultPulse'
+import { captureStreak, linkCount, vaultPulse } from './vaultPulse'
 
 const NOW = new Date(2026, 11, 6, 15, 0).getTime()
 const DAY = 24 * 60 * 60 * 1000
@@ -41,5 +41,30 @@ describe('vaultPulse', () => {
 
   it('handles an empty vault', () => {
     expect(vaultPulse([], NOW)).toMatchObject({ notes: 0, links: 0, avgLinks: 0, linkedPct: 0 })
+  })
+})
+
+describe('captureStreak', () => {
+  const at = (daysAgo: number, hour = 10) => {
+    const d = new Date(NOW)
+    d.setDate(d.getDate() - daysAgo)
+    d.setHours(hour, 0, 0, 0)
+    return d.getTime()
+  }
+
+  it('counts the days in a row, up to today, that something was captured', () => {
+    const items = [0, 1, 1, 2, 4].map((d) => item({ createdAt: at(d) }))
+    expect(captureStreak(items, NOW)).toEqual({ days: 3, today: true })
+  })
+
+  it('keeps a streak alive through today until something is captured', () => {
+    const items = [1, 2].map((d) => item({ createdAt: at(d) }))
+    expect(captureStreak(items, NOW)).toEqual({ days: 2, today: false })
+  })
+
+  it('is 0 once a whole day was missed, and ignores deleted items', () => {
+    expect(captureStreak([item({ createdAt: at(2) })], NOW).days).toBe(0)
+    expect(captureStreak([item({ createdAt: at(0), deleted: true })], NOW).days).toBe(0)
+    expect(captureStreak([], NOW)).toEqual({ days: 0, today: false })
   })
 })

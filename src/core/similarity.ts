@@ -177,3 +177,10 @@ export function bestPassage(content: string, query: string, width = 200): Passag
     return acc
   }, [])
 }
+
+/** How alike two documents read, 0 (nothing shared) to 1 (same words); 0 when either is unknown. */
+export function similarity(index: SimilarityIndex, a: string, b: string): number {
+  const va = index.vectors.get(a), vb = index.vectors.get(b)
+  if (!va || !vb) return 0
+  return Math.min(1, Math.max(0, cosine(va, index.norms.get(a)!, vb, index.norms.get(b)!)))
+}

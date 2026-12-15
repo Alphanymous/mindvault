@@ -171,6 +171,7 @@ const ICONS: Record<string, ReactNode> = {
   soundOff: P('M4 10v4h3l5 4V6L7 10zM16 10l4 4M20 10l-4 4'),
   pulse: P('M3 12h4l2.5-6 4 12 2.5-6H21'),
   step: P('M5 12h10M11 6l6 6-6 6M19 5v14'),
+  flame: P('M12 3c.8 3.4 5.5 5.6 5.5 10.5a5.5 5.5 0 0 1-11 0c0-2.4 1.3-4.1 2.7-5.2.2 1.7 1 2.8 2.1 3.3C10.9 9.2 11.3 6.2 12 3z'),
 }
 
 export type IconName = keyof typeof ICONS

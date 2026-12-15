@@ -53,3 +53,29 @@ export function vaultPulse(live: Item[], now = Date.now()): VaultPulse {
 export function linkCount(index: LinkIndex, id: string): number {
   return new Set([...(index.outgoing.get(id) ?? []), ...(index.backlinks.get(id) ?? [])]).size
 }
+
+export interface Streak {
+  /** Days in a row, ending today (or yesterday while today is still empty), with at least one capture. */
+  days: number
+  /** Whether something was captured today. */
+  today: boolean
+}
+
+/** The capture streak shown in the top bar and on Home. Pass live items or all: deleted ones are skipped. */
+export function captureStreak(items: Item[], now = Date.now()): Streak {
+  const days = new Set<number>()
+  for (const i of items) if (!i.deleted) days.add(startOfDay(i.createdAt))
+  const step = (ts: number) => {
+    const d = new Date(ts)
+    d.setDate(d.getDate() - 1)
+    return d.getTime()
+  }
+  const today = days.has(startOfDay(now))
+  let day = today ? startOfDay(now) : step(startOfDay(now))
+  let count = 0
+  while (days.has(day)) {
+    count++
+    day = step(day)
+  }
+  return { days: count, today }
+}

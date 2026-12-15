@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { SHORTCUTS, createSequencer } from '../core/keys'
 import { applyCollection } from '../core/collections'
 import type { Item } from '../core/types'
+import { captureStreak, type Streak } from '../core/vaultPulse'
 import { fileWaitingItems, useAppState } from '../data/store'
 import { allCollections, useUsage } from '../data/usage'
 import { captureFile, captureShared } from '../import/capture'
@@ -35,6 +36,12 @@ const LONG_PRESS_MS = 450
 interface CaptureState {
   text: string
   dictate: boolean
+}
+
+/** The page name under "Mindvault" in the phone top bar. */
+const PAGE_NAME: Partial<Record<Route['name'], string>> = {
+  home: 'Vault overview', daily: 'Daily notes', graph: 'Knowledge graph', library: 'Library',
+  prompts: 'Prompts', clusters: 'Clusters', settings: 'Settings',
 }
 
 const isTyping = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest('input, textarea, select, [contenteditable="true"]')
@@ -213,13 +220,18 @@ export function App() {
   const freshCount = collectionCounts.new ?? 0
   const recallActive = route.name === 'prompts' || route.name === 'clusters' || route.name === 'settings'
   const recent = usage.recent.map((id) => byId.get(id)).filter((i): i is Item => !!i).slice(0, 5)
+  const streak = useMemo(() => captureStreak(live), [live])
+  const pageName = PAGE_NAME[route.name]
 
   return (
     <div className="shell">
       <aside className="sidebar">
-        <a className="brand" href="#/home" aria-label="Mindvault home">
-          <img src="icon.svg" alt="" width={28} height={28} /> <span>Mindvault</span>
-        </a>
+        <div className="brand-row">
+          <a className="brand" href="#/home" aria-label="Mindvault home">
+            <img src="icon.svg" alt="" width={28} height={28} /> <span>Mindvault</span>
+          </a>
+          <StreakPill streak={streak} />
+        </div>
         <button className="search-btn" onClick={() => setPalette('')}>
           <Icon name="search" size={16} /> <span>Search</span> <kbd>Ctrl K</kbd>
         </button>
@@ -264,7 +276,23 @@ export function App() {
         <NavLink route={{ name: 'settings' }} active={route.name === 'settings'} icon="settings" label="Settings" />
       </aside>
 
-      <main className="main">
+      {pageName && (
+        <header className="appbar">
+          <a className="appbar-brand" href="#/home" aria-label="Mindvault home">
+            <img src="icon.svg" alt="" width={30} height={30} />
+            <span className="appbar-names">
+              <b>Mindvault</b>
+              <small><i className="live-dot" aria-hidden="true" />{pageName}</small>
+            </span>
+          </a>
+          <StreakPill streak={streak} />
+          <a className="appbar-me" href={href({ name: 'settings' })} aria-label="Settings" aria-current={route.name === 'settings' ? 'page' : undefined}>
+            <Icon name="settings" size={17} />
+          </a>
+        </header>
+      )}
+
+      <main className={`main ${pageName ? 'under-appbar' : ''}`}>
         {route.name === 'home' && <Home onSearch={() => setPalette('')} onCapture={() => actions.openCapture()} />}
         {route.name === 'prompts' && <PromptsPage />}
         {route.name === 'clusters' && <ClustersPage />}
@@ -319,6 +347,17 @@ export function App() {
         ))}
       </div>
     </div>
+  )
+}
+
+/** Days in a row with a capture; dimmed while today has none yet. Opens the daily note. */
+function StreakPill({ streak }: { streak: Streak }) {
+  if (!streak.days) return null
+  const label = `${streak.days}-day capture streak${streak.today ? '' : ': capture something today to keep it'}`
+  return (
+    <a className={`streak-pill mono ${streak.today ? '' : 'pending'}`} href={href({ name: 'daily' })} title={label} aria-label={label}>
+      <Icon name="flame" size={14} /> {streak.days}d
+    </a>
   )
 }
 
