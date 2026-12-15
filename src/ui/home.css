@@ -70,6 +70,10 @@
 .pulse-row { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-radius: 14px; background: var(--well, var(--bg-2)); font-size: 13.5px; color: var(--muted); }
 .pulse-row > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pulse-row q { color: var(--text); }
+.pulse-row > .pulse-text { display: flex; flex-direction: column; gap: 1px; white-space: normal; }
+.pulse-text b, .pulse-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pulse-text b { font-size: 14px; font-weight: 600; color: var(--text); }
+.pulse-text small { font-size: 12.5px; }
 .pulse-row .dot { width: 7px; height: 7px; flex: none; box-shadow: 0 0 8px var(--red); }
 .pulse-row .btn { flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; font-size: 13px; }
 
