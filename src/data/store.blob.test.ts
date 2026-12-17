@@ -6,13 +6,23 @@ const { putBlob, deleteBlob } = vi.hoisted(() => ({
   deleteBlob: vi.fn<(id: string) => Promise<void>>(),
 }))
 
-vi.mock('./db', () => ({
-  blobsDb: { put: putBlob, get: vi.fn(), delete: deleteBlob, ids: vi.fn() },
-  itemsDb: { put: vi.fn(), putMany: vi.fn(), all: vi.fn(), get: vi.fn() },
-  metaDb: { get: vi.fn(), set: vi.fn() },
-}))
+vi.mock('./db', () => {
+  const trash = new Map<string, { id: string }>()
+  return {
+    blobsDb: { put: putBlob, get: vi.fn(), delete: deleteBlob, ids: vi.fn() },
+    itemsDb: { put: vi.fn(), putMany: vi.fn(), all: vi.fn(), get: vi.fn() },
+    metaDb: { get: vi.fn(), set: vi.fn() },
+    trashDb: {
+      all: async () => [...trash.values()],
+      get: async (id: string) => trash.get(id),
+      putMany: async (es: { id: string }[]) => es.forEach((e) => trash.set(e.id, e)),
+      deleteMany: async (ids: string[]) => ids.forEach((id) => trash.delete(id)),
+    },
+    versionsDb: { get: async () => [], put: vi.fn(), deleteMany: vi.fn() },
+  }
+})
 
-const { createItem, deleteItem, saveImage } = await import('./store')
+const { createItem, deleteForever, deleteItem, saveImage } = await import('./store')
 
 describe('createItem with an attached file', () => {
   it('stores an in-memory copy of the bytes, not the picked File (IndexedDB cannot write a changed File)', async () => {
@@ -63,14 +73,16 @@ describe('saveImage', () => {
   })
 })
 
-describe('deleteItem with pictures', () => {
-  it('frees the pictures only that note used, and keeps one another note still shows', async () => {
+describe('deleting a note with pictures', () => {
+  it('keeps the pictures while it is in the Trash, then frees only the ones no other note shows', async () => {
     const a = await createItem({ title: 'A', content: '![x](mv-image:imgonlya01) ![y](mv-image:imgshared2)', organized: true, type: 'note' })
     await createItem({ title: 'B', content: '![y](mv-image:imgshared2)', organized: true, type: 'note' })
     deleteBlob.mockClear()
 
     await deleteItem(a.id)
+    expect(deleteBlob).not.toHaveBeenCalled()
 
+    await deleteForever([a.id])
     expect(deleteBlob.mock.calls.map((c) => c[0])).toEqual(['imgonlya01'])
   })
 })

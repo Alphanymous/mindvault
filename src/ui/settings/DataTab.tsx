@@ -9,6 +9,7 @@ import { toast } from '../toast'
 import { formatBytes } from '../util'
 import { Section } from './parts'
 import { TidyCard } from './TidyCard'
+import { TrashCard } from './TrashCard'
 
 export function DataTab() {
   const { items } = useAppState()
@@ -83,6 +84,8 @@ export function DataTab() {
       </Section>
 
       <TidyCard />
+
+      <TrashCard />
 
       <Section icon="download" title="Backup and restore">
         <p className="muted">A backup holds your notes, prompts, links, pictures and files (up to 40 MB of files; larger ones stay with sync). Importing brings back missing and deleted items and never overwrites an edit made after the backup.</p>

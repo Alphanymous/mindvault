@@ -47,7 +47,7 @@ export function TidyCard() {
         <p className="muted">Your vault is tidy: no duplicates, stray tags or unformatted notes.</p>
       ) : (
         <>
-          <p className="muted">Cleans up what makes the vault noisy. Removed duplicates can’t be brought back, so export a backup first if you are unsure.</p>
+          <p className="muted">Cleans up what makes the vault noisy. Removed duplicates go to the Trash below for 30 days.</p>
           <div className="tidy-list">
             {todo.map((r) => (
               <label key={r.key} className="switch tidy-row">

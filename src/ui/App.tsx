@@ -354,7 +354,9 @@ export function App() {
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.kind}`} role={t.kind === 'error' ? 'alert' : undefined}>
             <span>{t.text}</span>
-            {t.action && <a href={t.action.href} onClick={() => dismiss(t.id)}>{t.action.label}</a>}
+            {t.action?.run ? (
+              <button className="toast-action" onClick={() => { dismiss(t.id); t.action?.run?.() }}>{t.action.label}</button>
+            ) : t.action && <a href={t.action.href} onClick={() => dismiss(t.id)}>{t.action.label}</a>}
             <button className="toast-close" onClick={() => dismiss(t.id)} aria-label="Dismiss"><Icon name="x" size={14} /></button>
           </div>
         ))}
