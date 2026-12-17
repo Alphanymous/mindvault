@@ -35,6 +35,12 @@ const VIEWS: { id: GraphViewKind; label: string; icon: string; mode: string }[] 
   { id: 'atlas', label: 'Atlas', icon: 'cluster', mode: 'Atlas · tap a region to fly in' },
 ]
 const VIEW_KEY = 'mv.graph.view'
+/** Set once the phone has shown "drag to orbit": the mode line saying it is hidden at phone width. */
+const ORBIT_HINT_KEY = 'mv.graph.orbitHintSeen'
+const ORBIT_HINT_MS = 5000
+const orbitHintSeen = () => {
+  try { return localStorage.getItem(ORBIT_HINT_KEY) === '1' } catch { return true }
+}
 const storedView = (): GraphViewKind => {
   try {
     const v = localStorage.getItem(VIEW_KEY)
@@ -62,6 +68,7 @@ export function GraphView({ focus }: { focus?: string }) {
   const [localOnly, setLocalOnly] = useState(false)
   const [spin, setSpin] = useState(true)
   const [sound, setSound] = useState(soundOn)
+  const [orbitHint, setOrbitHint] = useState(false)
   const [allLinks, setAllLinks] = useState(false)
   const [resultIdx, setResultIdx] = useState(0)
   const [searchFocused, setSearchFocused] = useState(false)
@@ -194,6 +201,19 @@ export function GraphView({ focus }: { focus?: string }) {
   }, [])
   useEffect(() => setResultIdx(0), [q])
 
+  // First time 3D Space opens on a phone, say it can be turned; gone on the first touch or after a few seconds.
+  useEffect(() => {
+    if (view !== 'space' || !matchMedia('(max-width: 820px)').matches || orbitHintSeen()) return
+    setOrbitHint(true)
+    try { localStorage.setItem(ORBIT_HINT_KEY, '1') } catch { /* shown again next time: harmless */ }
+  }, [view])
+  // The timer hangs off the hint itself, so a re-run of the effect above (which finds it seen) can't strand it.
+  useEffect(() => {
+    if (!orbitHint) return
+    const t = setTimeout(() => setOrbitHint(false), ORBIT_HINT_MS)
+    return () => clearTimeout(t)
+  }, [orbitHint])
+
   const chooseView = (v: GraphViewKind) => {
     setView(v)
     try {
@@ -231,6 +251,7 @@ export function GraphView({ focus }: { focus?: string }) {
 
   return (
     <div className={`graph-page view-${view} ${node ? 'has-card' : ''}`}>
+      <h1 className="sr-only">Knowledge graph</h1>
       <div className="graph-hud">
         <div className="graph-search-wrap">
           <div className="graph-search glass">
@@ -248,7 +269,7 @@ export function GraphView({ focus }: { focus?: string }) {
                   else if (e.key === 'Enter' && results[resultIdx]) pickResult(results[resultIdx])
                   else if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur() }
                 }}
-                placeholder={`Search ${data.nodes.length} nodes, #tags, or [[links]]`}
+                placeholder="Search notes, #tags or [[links]]"
                 aria-label="Find in the graph"
                 role="combobox"
                 aria-expanded={searchFocused && results.length > 0}
@@ -280,7 +301,7 @@ export function GraphView({ focus }: { focus?: string }) {
         {regions.length > 0 && (
           <div className="graph-regions lib-filters" role="group" aria-label="Regions">
             <button className="region-chip on" onClick={() => handle.current?.fit()} title="Show everything (F)">
-              <i className="all" /> All Spheres <small className="mono">{data.nodes.length}</small>
+              <i className="all" /> All <small className="mono">{data.nodes.length}</small>
             </button>
             {regions.map((r) => (
               <button key={r.name} className="region-chip" onClick={() => handle.current?.focusRegion(r.name)} title="Fly to this region">
@@ -299,13 +320,16 @@ export function GraphView({ focus }: { focus?: string }) {
             ))}
           </div>
           <div className="graph-readout glass mono" aria-label="Graph size">
-            <span><b>{data.nodes.length}</b> nodes</span>
-            <span><b>{data.edges.length}</b> synapses</span>
+            <span><b>{data.nodes.length}</b> notes</span>
+            <span><b>{data.edges.length}</b> links</span>
           </div>
         </div>
       </div>
 
-      <div className="graph-stage" ref={stageRef}>
+      <div className="graph-stage" ref={stageRef} onPointerDownCapture={() => setOrbitHint(false)}>
+        {orbitHint && live.length > 0 && (
+          <p className="orbit-hint glass" role="status"><Icon name="cube" size={15} /> Drag to orbit · pinch to zoom</p>
+        )}
         {live.length === 0 ? (
           <div className="empty center">
             <h2>Your graph starts with your first note</h2>
@@ -455,7 +479,7 @@ export function GraphView({ focus }: { focus?: string }) {
           <div className="sheet-grip" aria-hidden="true" />
           <div className="insp-top">
             <span className={`role-badge role-${role}`}>{node.kind === 'item' ? ROLE_LABEL[role] : node.kind === 'ghost' ? 'Not written yet' : node.kind === 'folder' ? 'Folder' : 'Tag'}</span>
-            {item && <span className="insp-stat mono"><Icon name="link" size={13} /> <b>{backlinks}</b> Backlinks</span>}
+            {item && <span className="insp-stat mono"><Icon name="link" size={13} /> <b>{backlinks}</b> backlinks</span>}
             {item && <span className="insp-stat mono"><b>{outgoing}</b> out</span>}
             <span className="insp-tools">
               <button className="icon-btn" onClick={() => handle.current?.focusSelected()} aria-label="Fly to this star" title="Fly to this star"><Icon name="target" size={16} /></button>
@@ -478,7 +502,7 @@ export function GraphView({ focus }: { focus?: string }) {
           {connections.length > 0 && (
             <>
               <div className="insp-sub">
-                <span className="caps" title={similar.size ? 'Closest first: how alike the notes read' : undefined}>Primary Synapses ({connections.length} direct)</span>
+                <span className="caps" title={similar.size ? 'Closest first: how alike the notes read' : undefined}>Direct connections ({connections.length})</span>
                 {connections.length > MAX_CONNECTIONS && (
                   <button className="link-btn small mono" onClick={() => setAllLinks(!allLinks)}>{allLinks ? 'Show less' : 'View all'}</button>
                 )}
@@ -512,7 +536,7 @@ export function GraphView({ focus }: { focus?: string }) {
           <div className="insp-cta">
             {connections.length > 0 ? (
               <button className="btn primary" onClick={() => stepConnection()} title="Step to the next connected note (Tab). Open this one with the open button above, or Enter.">
-                <Icon name="pulse" size={16} /> Traverse Synaptic Path
+                <Icon name="pulse" size={16} /> Next connection
               </button>
             ) : (
               <button className="btn primary" onClick={() => void open(node)}>

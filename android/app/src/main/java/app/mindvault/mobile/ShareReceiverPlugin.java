@@ -59,6 +59,8 @@ public class ShareReceiverPlugin extends Plugin {
         if (intent == null) return false;
         String action = intent.getAction();
         if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action) && !ACTION_QUICK.equals(action)) return false;
+        // Reopening the app from Recents hands back the intent that first launched it: that share was already imported.
+        if ((intent.getFlags() & Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return false;
         synchronized (pending) {
             // Copy: the activity's own intent must not be consumed twice.
             pending.add(new Intent(intent));

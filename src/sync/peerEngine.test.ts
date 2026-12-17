@@ -166,6 +166,72 @@ describe('peer sync protocol', () => {
     expect(report).toEqual({ pushed: 0, pulled: 0, skipped: 1 })
   })
 
+  describe('edits on both sides since the last sync', () => {
+    let ids = 0
+    const opts = (base: Map<string, number>) => ({ base, newId: () => `copy${String(++ids).padStart(4, '0')}`, now: () => 1000 })
+
+    it('keeps both: the newer edit keeps the note, the older becomes a conflict copy on both devices', async () => {
+      const shared = mk('Plan', 10)
+      const base = new Map([[shared.id, 10]])
+      const phone = device([{ ...shared, content: 'phone edit', updatedAt: 30 }])
+      const pc = device([{ ...shared, content: 'pc edit', updatedAt: 40 }])
+
+      const report = await syncWithPeer(phone, link(pc), opts(base))
+
+      expect(phone.map.get(shared.id)!.content).toBe('pc edit')
+      expect(pc.map.get(shared.id)!.content).toBe('pc edit')
+      const copies = report.conflicts ?? []
+      expect(copies).toHaveLength(1)
+      expect(copies[0]).toMatchObject({ content: 'phone edit', title: expect.stringMatching(/^Plan \(conflict copy /) })
+      expect(phone.map.get(copies[0].id)!.content).toBe('phone edit')
+      expect(pc.map.get(copies[0].id)!.content).toBe('phone edit')
+      // the base now records what both hold, so the next sync is quiet
+      expect(base.get(shared.id)).toBe(40)
+      expect(await syncWithPeer(phone, link(pc), opts(base))).toEqual({ pushed: 0, pulled: 0, skipped: 0 })
+    })
+
+    it('keeps the other device\'s edit as the copy when this device\'s edit is newer', async () => {
+      const shared = mk('Plan', 10)
+      const phone = device([{ ...shared, content: 'phone edit', updatedAt: 50 }])
+      const pc = device([{ ...shared, content: 'pc edit', updatedAt: 40 }])
+
+      const report = await syncWithPeer(phone, link(pc), opts(new Map([[shared.id, 10]])))
+
+      expect(pc.map.get(shared.id)!.content).toBe('phone edit')
+      expect(report.conflicts?.[0].content).toBe('pc edit')
+      expect(pc.map.get(report.conflicts![0].id)!.content).toBe('pc edit')
+      expect(phone.map.get(report.conflicts![0].id)!.content).toBe('pc edit')
+    })
+
+    it('holds back its own edit when it cannot fetch the other side\'s, instead of overwriting it', async () => {
+      const shared = mk('Plan', 10)
+      const pc = device([{ ...shared, content: 'pc edit', updatedAt: 40 }])
+      const noGet: Transport = { call: async (msg) => (msg.op === 'getItem' ? { ok: false, error: 'boom' } : handleRpc(pc, JSON.parse(JSON.stringify(msg)))) }
+      const report = await syncWithPeer(device([{ ...shared, content: 'phone edit', updatedAt: 50 }]), noGet, opts(new Map([[shared.id, 10]])))
+      expect(pc.map.get(shared.id)!.content).toBe('pc edit')
+      expect(report).toMatchObject({ pushed: 0, skipped: 1 })
+    })
+
+    it('makes no copy when only one side changed', async () => {
+      const shared = mk('Plan', 10)
+      const phone = device([shared])
+      const pc = device([{ ...shared, content: 'pc edit', updatedAt: 40 }])
+      const report = await syncWithPeer(phone, link(pc), opts(new Map([[shared.id, 10]])))
+      expect(report.conflicts).toBeUndefined()
+      expect(phone.map.size).toBe(1)
+    })
+
+    it('stays last-writer-wins for items with no recorded base', async () => {
+      const shared = mk('Plan', 10)
+      const phone = device([{ ...shared, content: 'phone edit', updatedAt: 30 }])
+      const pc = device([{ ...shared, content: 'pc edit', updatedAt: 40 }])
+      const base = new Map<string, number>()
+      const report = await syncWithPeer(phone, link(pc), opts(base))
+      expect(report.conflicts).toBeUndefined()
+      expect(base.get(shared.id)).toBe(40)
+    })
+  })
+
   it('fails loudly when the peer is not a Mindvault host', async () => {
     await expect(syncWithPeer(device(), { call: async () => ({ ok: false, error: 'nope' }) })).rejects.toThrow('nope')
   })

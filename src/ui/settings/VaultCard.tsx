@@ -7,16 +7,15 @@ import { TYPE_META, formatBytes } from '../util'
 
 const TYPES = Object.keys(TYPE_META) as ItemType[]
 
-/** Vault at a glance: what is stored, how connected it is, and how much room it takes on this device. */
+/** What is stored on this device and how much room it takes. Counts and links are on Home. */
 export function VaultCard() {
-  const { items, links, tags } = useAppState()
+  const { items } = useAppState()
   const live = useMemo(() => items.filter((i) => !i.deleted), [items])
   const [used, setUsed] = useState<number | undefined>()
   useEffect(() => {
     void navigator.storage?.estimate?.().then((e) => setUsed(e.usage))
   }, [live.length])
 
-  const linkCount = useMemo(() => [...links.outgoing.values()].reduce((n, l) => n + l.length, 0), [links])
   const byType = TYPES.map((t) => ({ t, n: live.filter((i) => i.type === t).length })).filter((x) => x.n > 0)
 
   return (
@@ -25,16 +24,11 @@ export function VaultCard() {
         <span className="icon-tile"><Icon name="database" size={18} /></span>
         <div>
           <small className="caps ok-text">This device</small>
-          <h3>Your vault</h3>
+          <h2>Your vault</h2>
         </div>
         <span className="spacer" />
         <a className="btn" href={href({ name: 'settings', tab: 'data' })}><Icon name="download" size={15} /> Backup</a>
       </header>
-      <div className="stat-grid">
-        <div className="stat"><small>Items</small><b className="all">{live.length.toLocaleString()}</b></div>
-        <div className="stat"><small>Links</small><b className="in">{linkCount.toLocaleString()}</b></div>
-        <div className="stat"><small>Tags</small><b className="out">{tags.size.toLocaleString()}</b></div>
-      </div>
       {byType.length > 0 && (
         <>
           <div className="share-bar" role="img" aria-label={byType.map((x) => `${x.n} ${TYPE_META[x.t].plural}`).join(', ')}>

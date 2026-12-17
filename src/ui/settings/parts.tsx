@@ -12,7 +12,7 @@ export function Section({ icon, title, status, children }: { icon: string; title
   return (
     <section className="panel settings-section">
       <header className="section-title">
-        <h3><span className="icon-tile sm"><Icon name={icon} size={16} /></span> {title}</h3>
+        <h2><span className="icon-tile sm"><Icon name={icon} size={16} /></span> {title}</h2>
         {status}
       </header>
       {children}

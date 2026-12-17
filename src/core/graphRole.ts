@@ -9,7 +9,7 @@ export const ROLE_LABEL: Record<NodeRole, string> = {
   bridge: 'Bridge',
   leaf: 'Leaf',
   linked: 'Connected',
-  unlinked: 'Orphan',
+  unlinked: 'Unlinked',
 }
 
 /** Fewest connections a hub needs, however small the vault. */

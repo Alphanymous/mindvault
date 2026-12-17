@@ -54,7 +54,7 @@
 .graph-page .graph-zoom { top: 50%; bottom: auto; right: 18px; transform: translateY(-50%); gap: 2px; padding: 5px; border-radius: var(--r-lg); }
 .graph-page .graph-zoom .icon-btn { width: 38px; height: 38px; border-radius: var(--r-md); }
 .pod-sep { height: 1px; margin: 3px 6px; background: var(--border-strong); }
-.graph-gizmo { position: absolute; left: 18px; bottom: 22px; z-index: 4; display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: var(--r-md); pointer-events: none; }
+.graph-gizmo { position: absolute; left: 18px; bottom: 22px; z-index: 4; display: flex; align-items: center; padding: 6px; border-radius: var(--r-md); pointer-events: none; }
 .graph-gizmo line { stroke-width: 2; stroke-linecap: round; }
 .graph-gizmo line.x { stroke: var(--red); }
 .graph-gizmo line.y { stroke: var(--green); }
@@ -156,6 +156,16 @@
   .graph-page .graph-view-switch button { flex: 1; justify-content: center; gap: 4px; padding: 6px 4px; font-size: 13px; white-space: nowrap; }
   .graph-readout { flex-direction: column; justify-content: center; align-items: flex-start; gap: 0; padding: 4px 10px; font-size: 10.5px; }
   .graph-readout span + span { padding-left: 0; border-left: 0; }
+  /* Two rows, not three: the view switch shrinks to icons beside the region chips. The hint line and the
+     readout go: the active view button and the All chip already say the same. */
+  .graph-hud { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'search search' 'modes regions'; align-items: center; }
+  .graph-search-wrap { grid-area: search; }
+  .graph-regions { grid-area: regions; margin-inline: 0 -12px; padding-inline: 2px 12px; }
+  .graph-modes { grid-area: modes; }
+  .graph-mode, .graph-readout { display: none; }
+  .graph-page .graph-view-switch { flex: none; }
+  .graph-page .graph-view-switch button { flex: none; min-width: 44px; padding: 6px 10px; }
+  .graph-page .graph-view-switch button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .graph-page .graph-stage {
     position: relative; inset: auto; flex: 1 0 auto; min-height: 380px; border-radius: 20px; overflow: hidden;
     border: 1px solid var(--border); box-shadow: inset 0 0 0 1px var(--hair);
@@ -175,3 +185,14 @@
 }
 @keyframes sheet-up { from { transform: translateY(16px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .live-dot, .graph-page .graph-card.inspector { animation: none; } }
+
+/* One-time phone hint for 3D Space: top centre of the canvas, clear of the control pod, no pointer events, so the first drag goes to the graph. */
+.orbit-hint {
+  position: absolute; left: 50%; top: 14px; z-index: 5; transform: translateX(-50%); margin: 0;
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px;
+  font-size: 14px; font-weight: 500; color: var(--text); white-space: nowrap; pointer-events: none;
+  animation: orbit-hint-in .3s ease-out;
+}
+.orbit-hint .icon { color: var(--green); }
+@keyframes orbit-hint-in { from { opacity: 0; transform: translate(-50%, 6px); } }
+@media (prefers-reduced-motion: reduce) { .orbit-hint { animation: none; } }

@@ -23,8 +23,6 @@ export function ClustersPage() {
   const pair = useMemo(() => strongestTagPair(live), [live])
   const leaders = useMemo(() => leaderboard(live, links, LEADERS), [live, links])
 
-  const linkCount = useMemo(() => [...links.outgoing.values()].reduce((n, l) => n + l.length, 0), [links])
-  const linked = live.filter((i) => (links.backlinks.get(i.id)?.length ?? 0) + (links.outgoing.get(i.id)?.length ?? 0) > 0).length
   const shownTags = sort === 'orphans'
     ? tags.filter((t) => t.count === 1)
     : [...tags].sort((a, b) => (sort === 'links' ? b.links - a.links : 0) || b.count - a.count).slice(0, TOP_TAGS)
@@ -51,11 +49,10 @@ export function ClustersPage() {
         <a className="btn" href={href({ name: 'graph' })}><Icon name="graph" size={16} /> Open graph</a>
       </header>
 
-      <div className="stat-grid four">
+      <div className="stat-grid three">
         <div className="stat"><small><i className="dot blue" /> Regions</small><b className="in">{regions.length}</b></div>
         <div className="stat"><small><i className="dot green" /> Unique tags</small><b className="out">{tags.length}</b></div>
-        <div className="stat"><small><i className="dot red" /> Linked items</small><b className="all">{linked}</b></div>
-        <div className="stat"><small><i className="dot grey" /> Links per item</small><b className="all">{(linkCount / live.length).toFixed(1)}</b></div>
+        <div className="stat"><small><i className="dot grey" /> Tags used once</small><b className="all">{orphans.length}</b></div>
       </div>
 
       <section className="panel">
@@ -74,7 +71,7 @@ export function ClustersPage() {
                 </div>
                 <div className="region-meta">
                   <span>Linked: {Math.round(r.linkedShare * 100)}%</span>
-                  {r.top ? <span>Most linked: <a className="wikilink-text" href={href({ name: 'item', id: r.top.id })}>[[{r.top.title}]]</a></span> : <span className="muted">No links yet</span>}
+                  {r.top ? <span>Most linked: <a className="wikilink-text" href={href({ name: 'item', id: r.top.id })}>{r.top.title}</a></span> : <span className="muted">No links yet</span>}
                 </div>
               </div>
             </li>
@@ -126,7 +123,7 @@ export function ClustersPage() {
         ) : (
           <p className="muted small">Every tag connects at least two items.</p>
         )}
-        <h4 className="caps">Most linked</h4>
+        <h3 className="caps">Most linked</h3>
         {leaders.length === 0 ? (
           <p className="muted small">Nothing links to anything yet. Use [[Note title]] to connect notes.</p>
         ) : (
@@ -135,7 +132,7 @@ export function ClustersPage() {
               <li key={l.item.id}>
                 <span className={`rank r${i + 1}`}>#{i + 1}</span>
                 <a href={href({ name: 'item', id: l.item.id })}>
-                  <b>[[{l.item.title}]]</b>
+                  <b>{l.item.title}</b>
                   <small>{l.backlinks} backlink{l.backlinks === 1 ? '' : 's'}</small>
                 </a>
               </li>

@@ -1,7 +1,7 @@
 import { useMemo, type MouseEvent } from 'react'
 import { Marked } from 'marked'
 import DOMPurify from 'dompurify'
-import { parseFrontmatter } from '../core/markdown'
+import { parseFrontmatter, sameTitle } from '../core/markdown'
 import { useAppState } from '../data/store'
 import { openOrCreateNote } from './commands'
 import { IMAGE_SCHEME, isImageId } from '../core/images'
@@ -68,7 +68,11 @@ export function renderMarkdown(src: string, resolve: (t: string) => string | nul
   })
 }
 
-export function Markdown({ source }: { source: string }) {
+/**
+ * `title`: the note's title, already shown in its header. A first heading repeating it is hidden, not removed, so the
+ * rendered text (which saved highlights index into by character offset) stays the same.
+ */
+export function Markdown({ source, title }: { source: string; title?: string }) {
   const { links } = useAppState()
   const html = useMemo(() => renderMarkdown(source, links.resolve), [source, links])
 
@@ -101,6 +105,13 @@ export function Markdown({ source }: { source: string }) {
         el?.querySelectorAll('a[href^="wikilink:"]').forEach((a) => {
           a.classList.add('wikilink')
           if ((a.getAttribute('href') ?? '').includes('?missing')) a.classList.add('missing')
+        })
+        const first = el?.firstElementChild
+        if (first && /^H[1-6]$/.test(first.tagName)) (first as HTMLElement).hidden = !!title && sameTitle(first.textContent ?? '', title)
+        // Task checkboxes are read-only: name each after its item so a screen reader says what is ticked.
+        el?.querySelectorAll<HTMLInputElement>('li > input[type="checkbox"]').forEach((box) => {
+          const own = [...box.parentElement!.childNodes].filter((n) => !(n instanceof HTMLElement && /^(UL|OL)$/.test(n.tagName)))
+          box.setAttribute('aria-label', own.map((n) => n.textContent ?? '').join('').trim() || 'Task')
         })
         enhanceProse(el)
         buildCarousels(el)

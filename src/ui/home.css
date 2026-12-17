@@ -35,11 +35,6 @@
 
 /* graph preview */
 .home > .galaxy-panel { min-height: 300px; margin-bottom: 16px; border-radius: 20px; }
-.galaxy-hud {
-  position: absolute; top: 12px; left: 12px; z-index: 2; display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 12px;
-  font-size: 11.5px; color: hsl(210 30% 88%); background: hsl(222 48% 7% / .72); border: 1px solid hsl(210 70% 82% / .1); pointer-events: none;
-}
-.galaxy-hud .icon { color: var(--green); }
 .galaxy-zoom {
   position: absolute; top: 12px; right: 12px; z-index: 2; display: flex; gap: 2px; padding: 3px; border-radius: 12px;
   background: hsl(222 48% 7% / .72); border: 1px solid hsl(210 70% 82% / .1); color: hsl(210 40% 92%);

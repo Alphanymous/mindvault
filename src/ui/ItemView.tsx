@@ -137,6 +137,7 @@ function ItemBody({ item, page }: { item: Item; page?: number }) {
           <button className="btn ghost danger" onClick={remove} aria-label="Delete"><Icon name="trash" size={16} /></button>
         </header>
 
+        <h1 className="sr-only">{item.title}</h1>
         <div className="title-wrap">
           <input className="title-input" value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Title" />
         </div>
@@ -190,12 +191,12 @@ function ItemBody({ item, page }: { item: Item; page?: number }) {
         {mode !== 'edit' && <Mentions id={item.id} backlinks={backlinks} />}
       </div>
 
-      <aside className="item-side">
+      <aside className="item-side" aria-label="Note details">
         {canHighlight && <HighlightsPanel item={item} onGo={goTo} />}
         <a className="btn block" href={href({ name: 'graph', focus: item.id })}><Icon name="graph" size={16} /> Open in graph</a>
         {related.length > 0 && (
           <section className="panel">
-            <h4>Related</h4>
+            <h2>Related</h2>
             <ul className="mini-list">
               {related.map((r) => (
                 <li key={r.id} className="related-row">
@@ -214,7 +215,7 @@ function ItemBody({ item, page }: { item: Item; page?: number }) {
         </div>
         {missing.length > 0 && (
           <section className="panel">
-            <h4>Not created yet</h4>
+            <h2>Not created yet</h2>
             <ul className="mini-list">
               {missing.map((m) => (
                 <li key={m}>
@@ -234,7 +235,7 @@ function ItemBody({ item, page }: { item: Item; page?: number }) {
 function LinkList({ title, items, empty }: { title: string; items: Item[]; empty: string }) {
   return (
     <section className="panel">
-      <h4>{title}</h4>
+      <h2>{title}</h2>
       {items.length === 0 ? (
         <p className="muted small">{empty}</p>
       ) : (

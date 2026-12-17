@@ -5,6 +5,7 @@
 import { blobRefs } from '../core/images'
 import type { Item } from '../core/types'
 import { isValidId, isValidItem } from './pairing'
+import { conflictCopy, conflictLoser, isConflict, recordAgreed, type SyncBase } from './conflict'
 import { planSync } from './plan'
 
 /** Blobs are sent as base64 inside JSON. Larger files are skipped rather than exhausting memory. */
@@ -84,10 +85,25 @@ export interface PeerSyncReport {
   pushed: number
   pulled: number
   skipped: number
+  /** Copies kept because both sides edited an item since they last agreed (only present when there are some). */
+  conflicts?: Item[]
 }
 
-/** Client side: reconcile with a peer. Last writer wins per item, blobs travel with their item. */
-export async function syncWithPeer(side: LocalSide, peer: Transport): Promise<PeerSyncReport> {
+export interface PeerSyncOptions {
+  /** What this device and this peer last agreed on; updated in place, the caller saves it. Without it: plain last-writer-wins. */
+  base?: SyncBase
+  newId?: () => string
+  now?: () => number
+}
+
+const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => b.toString(16).padStart(2, '0')).join('')
+
+/**
+ * Client side: reconcile with a peer. The newer version of an item wins, blobs travel with their item, and when
+ * both sides edited an item since the last sync the older edit is kept as a conflict copy on both sides.
+ */
+export async function syncWithPeer(side: LocalSide, peer: Transport, opts: PeerSyncOptions = {}): Promise<PeerSyncReport> {
+  const { base, newId = randomId, now = Date.now } = opts
   const manifest = await peer.call({ op: 'manifest' })
   if (!manifest.ok || !Array.isArray(manifest.items)) throw new Error(String(manifest.error ?? 'Peer did not answer'))
 
@@ -101,6 +117,12 @@ export async function syncWithPeer(side: LocalSide, peer: Transport): Promise<Pe
   const localMap = new Map(local.map((i) => [i.id, i]))
   const plan = planSync(localMap, remote)
   let skipped = 0
+  const inConflict = (id: string) => !!base && localMap.has(id) && remote.has(id) && isConflict(localMap.get(id)!.updatedAt, remote.get(id)!.updatedAt, base.get(id))
+  const copies: Item[] = []
+  const keepLoser = (local: Item, theirs: Item) => {
+    const loser = conflictLoser(local, theirs)
+    if (loser) copies.push(conflictCopy(loser, newId(), now()))
+  }
 
   // Files travel with their item: the attached original and every picture in the text (core/images).
   const fetchBlob = async (id: string): Promise<boolean> => {
@@ -125,26 +147,44 @@ export async function syncWithPeer(side: LocalSide, peer: Transport): Promise<Pe
       continue
     }
     const item = res.item
+    if (inConflict(id)) keepLoser(localMap.get(id)!, item)
     for (const ref of blobRefs(item).filter(isValidId)) {
       if (remoteBlobs.has(ref) && !(await side.hasBlob(ref)) && !(await fetchBlob(ref))) skipped++
     }
     pulled.push(item)
   }
-  await side.applyItems(pulled)
+  // This side's newer edit is about to overwrite the peer's: fetch the peer's version first, to keep it.
+  // If that fails, hold this item back rather than overwrite an edit nobody has seen.
+  const held = new Set<string>()
+  for (const id of plan.push.filter(inConflict)) {
+    const res = await peer.call({ op: 'getItem', id })
+    if (res.ok && isValidItem(res.item)) keepLoser(localMap.get(id)!, res.item)
+    else held.add(id)
+  }
+  skipped += held.size
+  await side.applyItems([...pulled, ...copies])
 
   let pushed = 0
-  for (const id of plan.push) {
-    const item = localMap.get(id)!
+  const agreed: Item[] = [...pulled]
+  const copyIds = new Set(copies.map((c) => c.id))
+  for (const item of [...plan.push.filter((id) => !held.has(id)).map((id) => localMap.get(id)!), ...copies]) {
     for (const ref of blobRefs(item)) {
       if (!remoteBlobs.has(ref) && !(await sendBlob(ref))) skipped++
     }
     const res = await peer.call({ op: 'putItem', item })
-    if (res.ok) pushed++
-    else skipped++
+    if (res.ok) {
+      if (!copyIds.has(item.id)) pushed++ // copies are reported as conflicts, not pushes
+      agreed.push(item)
+    } else skipped++
+  }
+  if (base) {
+    const moved = new Set([...plan.pull, ...plan.push])
+    recordAgreed(base, local.filter((i) => !moved.has(i.id) && remote.get(i.id)?.updatedAt === i.updatedAt))
+    recordAgreed(base, agreed)
   }
 
   skipped += await repairBlobs(side, local, remote, remoteBlobs, new Set([...plan.pull, ...plan.push]), fetchBlob, sendBlob)
-  return { pushed, pulled: pulled.length, skipped }
+  return { pushed, pulled: pulled.length, skipped, ...(copies.length ? { conflicts: copies } : {}) }
 }
 
 /**

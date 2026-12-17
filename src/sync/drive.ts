@@ -1,7 +1,8 @@
 import { blobRefs } from '../core/images'
 import type { BlobRecord, Item } from '../core/types'
 import { blobsDb } from '../data/db'
-import { getState, replaceItemsFromSync, saveSettings } from '../data/store'
+import { getState, newId, replaceItemsFromSync, saveSettings } from '../data/store'
+import { announceConflicts, conflictCopy, conflictLoser, isConflict, loadBase, recordAgreed, saveBase } from './conflict'
 import { getAccessToken, signOut } from './google'
 import { isValidId, isValidItem } from './pairing'
 import { newestRemote, planSync } from './plan'
@@ -19,6 +20,8 @@ export interface SyncReport {
   pushed: number
   pulled: number
   at: number
+  /** Copies kept because this device and Drive both had edits since the last sync. */
+  conflicts?: number
 }
 
 async function call(token: string, url: string, init: RequestInit = {}): Promise<Response> {
@@ -97,14 +100,27 @@ async function runSync(interactive: boolean): Promise<SyncReport> {
   const local = getState().items
   const localMap = new Map(local.map((i) => [i.id, i]))
   const plan = planSync(localMap, remoteItems)
+  // Edits on both sides since the last sync: the older one is kept as a conflict copy (sync/conflict.ts).
+  const base = loadBase('drive')
+  const inConflict = (id: string) => localMap.has(id) && remoteItems.has(id) && isConflict(localMap.get(id)!.updatedAt, remoteItems.get(id)!.updatedAt, base.get(id))
+  const copies: Item[] = []
+  const keepLoser = (mine: Item, theirs: Item) => {
+    const loser = conflictLoser(mine, theirs)
+    if (loser) copies.push(conflictCopy(loser, newId(), Date.now()))
+  }
+  const download = async (id: string): Promise<Item | null> => {
+    const f = remoteItems.get(id)!.file
+    const item: unknown = await (await call(token, `${API}/files/${f.id}?alt=media`)).json()
+    // Drive content is outside this device's control: check it like data from a paired device.
+    return isValidItem(item) && item.id === id ? item : null
+  }
 
   // pull
   const pulled: Item[] = []
   for (const id of plan.pull) {
-    const f = remoteItems.get(id)!.file
-    const item: unknown = await (await call(token, `${API}/files/${f.id}?alt=media`)).json()
-    // Drive content is outside this device's control: check it like data from a paired device.
-    if (!isValidItem(item) || item.id !== id) continue
+    const item = await download(id)
+    if (!item) continue
+    if (inConflict(id)) keepLoser(localMap.get(id)!, item)
     pulled.push(item)
     // Files travel with their item: the attached original and every picture in the text (core/images).
     for (const ref of blobRefs(item).filter(isValidId)) {
@@ -116,7 +132,15 @@ async function runSync(interactive: boolean): Promise<SyncReport> {
       }
     }
   }
-  await replaceItemsFromSync(pulled)
+  // This device's newer edit is about to replace Drive's: read Drive's version first so it can be kept.
+  // If it can't be read, this item waits for the next sync rather than overwrite an edit nobody has seen.
+  const held = new Set<string>()
+  for (const id of plan.push.filter(inConflict)) {
+    const theirs = await download(id).catch(() => null)
+    if (theirs) keepLoser(localMap.get(id)!, theirs)
+    else held.add(id)
+  }
+  await replaceItemsFromSync([...pulled, ...copies])
 
   // A file is uploaded once, under its own id; a picture shown by two notes is uploaded once too.
   const uploaded = new Set<string>()
@@ -130,9 +154,11 @@ async function runSync(interactive: boolean): Promise<SyncReport> {
     }
   }
 
-  // push
-  for (const id of plan.push) {
-    const item = localMap.get(id)!
+  // push (the conflict copies are new items, so they upload as new files)
+  const toPush = plan.push.filter((id) => !held.has(id))
+  const byId = new Map([...localMap, ...copies.map((c) => [c.id, c] as const)])
+  for (const id of [...toPush, ...copies.map((c) => c.id)]) {
+    const item = byId.get(id)!
     const existing = remoteItems.get(id)?.file
     const json = new Blob([JSON.stringify(item)], { type: 'application/json' })
     await upload(token, existing?.id, itemName(id), json, { updatedAt: String(item.updatedAt) })
@@ -146,6 +172,13 @@ async function runSync(interactive: boolean): Promise<SyncReport> {
   for (const item of local) {
     if (!plan.push.includes(item.id)) await uploadMissingBlobs(item)
   }
+  // What both sides now hold: unchanged items, everything pulled, and everything pushed (an error above
+  // stops the sync before this point, so nothing half-done is recorded).
+  const moved = new Set([...plan.pull, ...plan.push])
+  recordAgreed(base, local.filter((i) => !moved.has(i.id) && remoteItems.get(i.id)?.updatedAt === i.updatedAt))
+  recordAgreed(base, [...pulled, ...toPush.map((id) => localMap.get(id)!), ...copies])
+  saveBase('drive', base)
+  announceConflicts(copies)
   // Older duplicate copies (from syncs that overlapped in earlier versions) are removed so they never win again.
   for (const entry of remoteItems.values()) {
     for (const dup of entry.duplicates) {
@@ -157,7 +190,7 @@ async function runSync(interactive: boolean): Promise<SyncReport> {
     }
   }
 
-  const report = { pushed: plan.push.length, pulled: pulled.length, at: Date.now() }
+  const report: SyncReport = { pushed: toPush.length, pulled: pulled.length, at: Date.now(), ...(copies.length ? { conflicts: copies.length } : {}) }
   await saveSettings({ lastSyncAt: report.at })
   return report
 }

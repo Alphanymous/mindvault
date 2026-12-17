@@ -44,7 +44,7 @@ export function DailyCapture({ onCommit }: { onCommit(change: (content: string) 
   return (
     <div className="quick-log">
       <div className="quick-log-head">
-        <span className="caps green"><i aria-hidden="true" /> Spontaneous Capture</span>
+        <span className="caps green"><i aria-hidden="true" /> Quick log</span>
         <span className="mono muted small">{text.trim() ? `${wordCount(text)} words` : 'Markdown'}</span>
       </div>
       <textarea
@@ -53,8 +53,8 @@ export function DailyCapture({ onCommit }: { onCommit(change: (content: string) 
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); void commit() } }}
         rows={3}
-        placeholder="Log an atomic flash of insight, drop a [[wikilink]], or synthesize a realization…"
-        aria-label="Spontaneous capture for this day"
+        placeholder="Log a thought, drop a [[link]] or a #tag…"
+        aria-label="Quick log for this day"
       />
       {voice.listening && <p className="mono small muted" aria-live="polite">{voice.interim || 'Listening…'}</p>}
       {voice.error && <p className="small" role="alert">{voice.error}</p>}
@@ -71,7 +71,7 @@ export function DailyCapture({ onCommit }: { onCommit(change: (content: string) 
           )}
         </div>
         <button className="btn primary small" onClick={() => void commit()} disabled={!text.trim() || busy} title="Add to the day (Ctrl+Enter)">
-          <Icon name="arrow" size={14} /> Commit
+          <Icon name="arrow" size={14} /> Add
         </button>
       </div>
     </div>
@@ -97,12 +97,12 @@ export function SynapseExplorer({ daily, items, index }: { daily: Item; items: I
   return (
     <section className="synapse">
       <div className="daily-sub">
-        <h2><Icon name="graph" size={15} /> Synapse Explorer</h2>
-        <span className="count-chip mono">{linked.length} connected</span>
+        <h2><Icon name="graph" size={15} /> Connections</h2>
+        <span className="count-chip mono">{linked.length} linked</span>
       </div>
       <div className="gs-seg" role="tablist" aria-label="References">
-        <button role="tab" aria-selected={tab === 'linked'} className={tab === 'linked' ? 'on' : ''} onClick={() => setTab('linked')}>Linked References ({linked.length})</button>
-        <button role="tab" aria-selected={tab === 'unlinked'} className={tab === 'unlinked' ? 'on' : ''} onClick={() => setTab('unlinked')}>Unlinked Mentions ({unlinked.length})</button>
+        <button role="tab" aria-selected={tab === 'linked'} className={tab === 'linked' ? 'on' : ''} onClick={() => setTab('linked')}>Linked references ({linked.length})</button>
+        <button role="tab" aria-selected={tab === 'unlinked'} className={tab === 'unlinked' ? 'on' : ''} onClick={() => setTab('unlinked')}>Unlinked mentions ({unlinked.length})</button>
       </div>
       {list.length === 0 ? (
         <p className="muted small">
@@ -120,7 +120,7 @@ export function SynapseExplorer({ daily, items, index }: { daily: Item; items: I
                 </span>
                 <span className="ref-snippet">{m.snippet}</span>
               </a>
-              {tab === 'unlinked' && <button className="link-note" onClick={() => void link(m)}><Icon name="plus" size={13} /> Link Note</button>}
+              {tab === 'unlinked' && <button className="link-note" onClick={() => void link(m)}><Icon name="plus" size={13} /> Link note</button>}
             </li>
           ))}
         </ul>

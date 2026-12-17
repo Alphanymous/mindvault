@@ -40,7 +40,7 @@ interface CaptureState {
 
 /** The page name under "Mindvault" in the phone top bar. */
 const PAGE_NAME: Partial<Record<Route['name'], string>> = {
-  home: 'Vault Graph', daily: 'Daily Notes', graph: '3D Knowledge Graph Explorer', library: 'Library',
+  home: 'Home', daily: 'Daily notes', graph: 'Knowledge graph', library: 'Library',
   prompts: 'Prompts', clusters: 'Clusters', settings: 'Settings',
 }
 
@@ -134,8 +134,21 @@ export function App() {
     window.addEventListener('mv:quick', onQuick)
     const onHelp = () => setHelp(true)
     window.addEventListener('mv:help', onHelp)
+    // Sync kept both sides of an edit made on two devices (sync/conflict.ts): say where the other version went.
+    const onConflicts = (e: Event) => {
+      const copies = (e as CustomEvent<Item[]>).detail
+      const one = copies.length === 1
+      toast(
+        one ? `“${copies[0].title.replace(/ \(conflict copy [^)]*\)$/, '')}” was edited on two devices. Both versions are kept.`
+          : `${copies.length} notes were edited on two devices. Both versions of each are kept.`,
+        'warn',
+        { label: one ? 'Open copy' : 'View', href: one ? href({ name: 'item', id: copies[0].id }) : '#/library?c=new' },
+      )
+    }
+    window.addEventListener('mv:conflicts', onConflicts)
     return () => {
       window.removeEventListener('mv:help', onHelp)
+      window.removeEventListener('mv:conflicts', onConflicts)
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('paste', onPaste)
       window.removeEventListener('drop', onDrop)
@@ -218,14 +231,14 @@ export function App() {
     [collections, live, seen],
   )
   const freshCount = collectionCounts.new ?? 0
-  const recallActive = route.name === 'prompts' || route.name === 'clusters' || route.name === 'settings'
+  const recallActive = route.name === 'graph' || route.name === 'prompts' || route.name === 'clusters' || route.name === 'settings'
   const recent = usage.recent.map((id) => byId.get(id)).filter((i): i is Item => !!i).slice(0, 5)
   const streak = useMemo(() => captureStreak(live), [live])
   const pageName = PAGE_NAME[route.name]
 
   return (
     <div className="shell">
-      <aside className="sidebar">
+      <aside className="sidebar" aria-label="Navigation">
         <div className="brand-row">
           <a className="brand" href="#/home" aria-label="Mindvault home">
             <img src="icon.svg" alt="" width={28} height={28} /> <span>Mindvault</span>
@@ -278,7 +291,7 @@ export function App() {
 
       {pageName && (
         <header className="appbar">
-          <a className="appbar-brand" href="#/home" aria-label="Mindvault home">
+          <a className="appbar-brand" href="#/home">
             <img src="icon.svg" alt="" width={30} height={30} />
             <span className="appbar-names">
               <b>Mindvault</b>
@@ -305,7 +318,7 @@ export function App() {
       </main>
 
       <nav className="tabbar" aria-label="Main">
-        <TabLink route={{ name: 'home' }} active={route.name === 'home' || route.name === 'graph'} icon="graph" label="Graph" badge={freshCount} />
+        <TabLink route={{ name: 'home' }} active={route.name === 'home'} icon="home" label="Home" badge={freshCount} />
         <TabLink route={{ name: 'daily' }} active={route.name === 'daily'} icon="calendar" label="Daily" />
         <button
           className="fab"
@@ -353,7 +366,7 @@ export function App() {
 /** Days in a row with a capture; dimmed while today has none yet. Opens the daily note. */
 function StreakPill({ streak }: { streak: Streak }) {
   if (!streak.days) return null
-  const label = `${streak.days}-day capture streak${streak.today ? '' : ': capture something today to keep it'}`
+  const label = `${streak.days}d: ${streak.days}-day capture streak${streak.today ? '' : ', capture something today to keep it'}`
   return (
     <a className={`streak-pill mono ${streak.today ? '' : 'pending'}`} href={href({ name: 'daily' })} title={label} aria-label={label}>
       <Icon name="flame" size={14} /> {streak.days}d

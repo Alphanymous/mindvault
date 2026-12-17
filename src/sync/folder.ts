@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { subscribe } from '../data/store'
 import type { FolderInfo } from '../import/web'
 import { localSide } from './localSide'
+import { announceConflicts, loadBase, saveBase } from './conflict'
 import { syncWithPeer, type PeerSyncReport, type RpcMessage, type Transport } from './peerEngine'
 
 export const folderApi = () => window.mindvault?.folder
@@ -29,8 +30,11 @@ export function lastFolderSync(): number | null {
 let running: Promise<PeerSyncReport> | null = null
 
 export function syncFolderNow(): Promise<PeerSyncReport> {
-  running ??= syncWithPeer(localSide, folderTransport())
+  const base = loadBase('folder')
+  running ??= syncWithPeer(localSide, folderTransport(), { base })
     .then((r) => {
+      saveBase('folder', base)
+      announceConflicts(r.conflicts ?? [])
       // Kept outside the main store on purpose: saving settings would count as a change and trigger another sync.
       try {
         localStorage.setItem(LAST_KEY, String(Date.now()))
