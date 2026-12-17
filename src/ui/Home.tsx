@@ -159,7 +159,6 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
 
       <section className="panel galaxy-panel">
         <GraphCanvas ref={preview} data={galaxy} selectedId={null} onSelect={() => {}} onOpen={openNode} compact />
-        <span className="galaxy-hud glass mono"><Icon name="graph" size={13} /> {starCount} notes · {pulse.links} links</span>
         <span className="galaxy-zoom glass" role="toolbar" aria-label="Preview zoom">
           <button className="icon-btn" onClick={() => preview.current?.zoomBy(1.3)} aria-label="Zoom in"><Icon name="plus" size={16} /></button>
           <button className="icon-btn" onClick={() => preview.current?.zoomBy(1 / 1.3)} aria-label="Zoom out"><Icon name="minus" size={16} /></button>

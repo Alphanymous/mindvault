@@ -249,7 +249,7 @@ export function GraphView({ focus }: { focus?: string }) {
                   else if (e.key === 'Enter' && results[resultIdx]) pickResult(results[resultIdx])
                   else if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur() }
                 }}
-                placeholder={`Search ${data.nodes.length} notes, #tags or [[links]]`}
+                placeholder="Search notes, #tags or [[links]]"
                 aria-label="Find in the graph"
                 role="combobox"
                 aria-expanded={searchFocused && results.length > 0}

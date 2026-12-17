@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react'
 import { UNFILED, buildRegions } from '../core/clusters'
 import { buildGraph } from '../core/links'
-import { vaultPulse } from '../core/vaultPulse'
 import { leaderboard, orphanTags, regionStats, strongestTagPair, tagStats } from '../core/vaultStats'
 import { useAppState } from '../data/store'
 import { Icon } from './Icon'
@@ -24,9 +23,6 @@ export function ClustersPage() {
   const pair = useMemo(() => strongestTagPair(live), [live])
   const leaders = useMemo(() => leaderboard(live, links, LEADERS), [live, links])
 
-  // Same number as Home's Connections tile: average links touching a note, each link counted once per pair.
-  const avgLinks = useMemo(() => vaultPulse(live).avgLinks, [live])
-  const linked = live.filter((i) => (links.backlinks.get(i.id)?.length ?? 0) + (links.outgoing.get(i.id)?.length ?? 0) > 0).length
   const shownTags = sort === 'orphans'
     ? tags.filter((t) => t.count === 1)
     : [...tags].sort((a, b) => (sort === 'links' ? b.links - a.links : 0) || b.count - a.count).slice(0, TOP_TAGS)
@@ -53,11 +49,10 @@ export function ClustersPage() {
         <a className="btn" href={href({ name: 'graph' })}><Icon name="graph" size={16} /> Open graph</a>
       </header>
 
-      <div className="stat-grid four">
+      <div className="stat-grid three">
         <div className="stat"><small><i className="dot blue" /> Regions</small><b className="in">{regions.length}</b></div>
         <div className="stat"><small><i className="dot green" /> Unique tags</small><b className="out">{tags.length}</b></div>
-        <div className="stat"><small><i className="dot red" /> Linked items</small><b className="all">{linked}</b></div>
-        <div className="stat"><small><i className="dot grey" /> Connections per note</small><b className="all">{avgLinks.toFixed(1)}</b></div>
+        <div className="stat"><small><i className="dot grey" /> Tags used once</small><b className="all">{orphans.length}</b></div>
       </div>
 
       <section className="panel">

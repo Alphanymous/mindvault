@@ -156,6 +156,16 @@
   .graph-page .graph-view-switch button { flex: 1; justify-content: center; gap: 4px; padding: 6px 4px; font-size: 13px; white-space: nowrap; }
   .graph-readout { flex-direction: column; justify-content: center; align-items: flex-start; gap: 0; padding: 4px 10px; font-size: 10.5px; }
   .graph-readout span + span { padding-left: 0; border-left: 0; }
+  /* Two rows, not three: the view switch shrinks to icons beside the region chips. The hint line and the
+     readout go: the active view button and the All chip already say the same. */
+  .graph-hud { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'search search' 'modes regions'; align-items: center; }
+  .graph-search-wrap { grid-area: search; }
+  .graph-regions { grid-area: regions; margin-inline: 0 -12px; padding-inline: 2px 12px; }
+  .graph-modes { grid-area: modes; }
+  .graph-mode, .graph-readout { display: none; }
+  .graph-page .graph-view-switch { flex: none; }
+  .graph-page .graph-view-switch button { flex: none; min-width: 44px; padding: 6px 10px; }
+  .graph-page .graph-view-switch button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .graph-page .graph-stage {
     position: relative; inset: auto; flex: 1 0 auto; min-height: 380px; border-radius: 20px; overflow: hidden;
     border: 1px solid var(--border); box-shadow: inset 0 0 0 1px var(--hair);
