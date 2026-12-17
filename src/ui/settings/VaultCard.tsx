@@ -25,7 +25,7 @@ export function VaultCard() {
         <span className="icon-tile"><Icon name="database" size={18} /></span>
         <div>
           <small className="caps ok-text">This device</small>
-          <h3>Your vault</h3>
+          <h2>Your vault</h2>
         </div>
         <span className="spacer" />
         <a className="btn" href={href({ name: 'settings', tab: 'data' })}><Icon name="download" size={15} /> Backup</a>

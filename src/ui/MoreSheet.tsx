@@ -13,7 +13,7 @@ interface Props {
 }
 
 const LINKS: { route: Route; icon: string; label: string; hint: string }[] = [
-  { route: { name: 'graph' }, icon: 'cube', label: 'Knowledge graph', hint: 'Every note as a star, in 3D' },
+  { route: { name: 'graph' }, icon: 'graph', label: 'Knowledge graph', hint: 'Every note and how they link' },
   { route: { name: 'prompts' }, icon: 'prompt', label: 'Prompts', hint: 'Your prompt toolbox' },
   { route: { name: 'clusters' }, icon: 'cluster', label: 'Clusters', hint: 'Regions, tags and gaps in your vault' },
   { route: { name: 'settings' }, icon: 'settings', label: 'Settings', hint: 'Sync, capture, data and theme' },

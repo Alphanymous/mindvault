@@ -231,6 +231,7 @@ export function GraphView({ focus }: { focus?: string }) {
 
   return (
     <div className={`graph-page view-${view} ${node ? 'has-card' : ''}`}>
+      <h1 className="sr-only">Knowledge graph</h1>
       <div className="graph-hud">
         <div className="graph-search-wrap">
           <div className="graph-search glass">
@@ -248,7 +249,7 @@ export function GraphView({ focus }: { focus?: string }) {
                   else if (e.key === 'Enter' && results[resultIdx]) pickResult(results[resultIdx])
                   else if (e.key === 'Escape') { setQuery(''); e.currentTarget.blur() }
                 }}
-                placeholder={`Search ${data.nodes.length} nodes, #tags, or [[links]]`}
+                placeholder={`Search ${data.nodes.length} notes, #tags or [[links]]`}
                 aria-label="Find in the graph"
                 role="combobox"
                 aria-expanded={searchFocused && results.length > 0}
@@ -280,7 +281,7 @@ export function GraphView({ focus }: { focus?: string }) {
         {regions.length > 0 && (
           <div className="graph-regions lib-filters" role="group" aria-label="Regions">
             <button className="region-chip on" onClick={() => handle.current?.fit()} title="Show everything (F)">
-              <i className="all" /> All Spheres <small className="mono">{data.nodes.length}</small>
+              <i className="all" /> All <small className="mono">{data.nodes.length}</small>
             </button>
             {regions.map((r) => (
               <button key={r.name} className="region-chip" onClick={() => handle.current?.focusRegion(r.name)} title="Fly to this region">
@@ -299,8 +300,8 @@ export function GraphView({ focus }: { focus?: string }) {
             ))}
           </div>
           <div className="graph-readout glass mono" aria-label="Graph size">
-            <span><b>{data.nodes.length}</b> nodes</span>
-            <span><b>{data.edges.length}</b> synapses</span>
+            <span><b>{data.nodes.length}</b> notes</span>
+            <span><b>{data.edges.length}</b> links</span>
           </div>
         </div>
       </div>
@@ -455,7 +456,7 @@ export function GraphView({ focus }: { focus?: string }) {
           <div className="sheet-grip" aria-hidden="true" />
           <div className="insp-top">
             <span className={`role-badge role-${role}`}>{node.kind === 'item' ? ROLE_LABEL[role] : node.kind === 'ghost' ? 'Not written yet' : node.kind === 'folder' ? 'Folder' : 'Tag'}</span>
-            {item && <span className="insp-stat mono"><Icon name="link" size={13} /> <b>{backlinks}</b> Backlinks</span>}
+            {item && <span className="insp-stat mono"><Icon name="link" size={13} /> <b>{backlinks}</b> backlinks</span>}
             {item && <span className="insp-stat mono"><b>{outgoing}</b> out</span>}
             <span className="insp-tools">
               <button className="icon-btn" onClick={() => handle.current?.focusSelected()} aria-label="Fly to this star" title="Fly to this star"><Icon name="target" size={16} /></button>
@@ -478,7 +479,7 @@ export function GraphView({ focus }: { focus?: string }) {
           {connections.length > 0 && (
             <>
               <div className="insp-sub">
-                <span className="caps" title={similar.size ? 'Closest first: how alike the notes read' : undefined}>Primary Synapses ({connections.length} direct)</span>
+                <span className="caps" title={similar.size ? 'Closest first: how alike the notes read' : undefined}>Direct connections ({connections.length})</span>
                 {connections.length > MAX_CONNECTIONS && (
                   <button className="link-btn small mono" onClick={() => setAllLinks(!allLinks)}>{allLinks ? 'Show less' : 'View all'}</button>
                 )}
@@ -512,7 +513,7 @@ export function GraphView({ focus }: { focus?: string }) {
           <div className="insp-cta">
             {connections.length > 0 ? (
               <button className="btn primary" onClick={() => stepConnection()} title="Step to the next connected note (Tab). Open this one with the open button above, or Enter.">
-                <Icon name="pulse" size={16} /> Traverse Synaptic Path
+                <Icon name="pulse" size={16} /> Next connection
               </button>
             ) : (
               <button className="btn primary" onClick={() => void open(node)}>

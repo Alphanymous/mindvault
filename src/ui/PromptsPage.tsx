@@ -89,7 +89,7 @@ export function PromptsPage() {
                   <Icon name="sparkle" size={18} />
                 </button>
                 <a className="prompt-row-main" href={href({ name: 'item', id: p.id })}>
-                  <h3>{p.title}{variantOf ? <span className="chip">variant</span> : null}</h3>
+                  <h2>{p.title}{variantOf ? <span className="chip">variant</span> : null}</h2>
                   <p className="muted clamp2">{excerpt(p.content, 180, p.title)}</p>
                   <div className="meta">
                     <span>{p.folder || 'Unfiled'}</span>

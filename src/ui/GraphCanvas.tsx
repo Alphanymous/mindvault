@@ -128,7 +128,7 @@ const COMET_GAP = 0.028
 /** Above this many lines, the soft glow pass under them is skipped to keep frames cheap. */
 const EDGE_GLOW_LIMIT = 2500
 /** Floating panels a label must never sit under, looked up in the page around the canvas. */
-const PANELS = '.graph-search-wrap, .graph-hud, .atlas, .graph-settings, .graph-panel, .graph-card, .graph-zoom, .graph-options-btn, .galaxy-cta, .graph-gizmo'
+const PANELS = '.graph-search-wrap, .graph-hud, .atlas, .graph-settings, .graph-panel, .graph-card, .graph-zoom, .graph-options-btn, .galaxy-cta, .galaxy-hud, .galaxy-zoom, .galaxy-focus, .graph-gizmo'
 /** The phone's bottom tab bar, a panel only where it lies over the canvas. */
 const TAB_BAR = '.tabbar'
 /** Clearance around panels; also covers the card's 8 px pop-in offset while it animates. */
@@ -206,7 +206,7 @@ function emptyScene(): Scene {
 export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({ data, selectedId, onSelect, onOpen, compact, highlight, view = 'cloud', onHover, display, forces, groupColors }, ref) {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  /** Space view's axis marker: three lines and a yaw / pitch read-out, updated by the frame loop without React. */
+  /** Space view's axis marker: three lines, updated by the frame loop without React. */
   const gizmoRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<Scene>(emptyScene())
   const sizeRef = useRef({ w: 300, h: 300, dpr: 1 })
@@ -677,9 +677,6 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
         line?.setAttribute('x2', String(20 + ex))
         line?.setAttribute('y2', String(20 + ey))
       }
-      const read = el.querySelector('.gizmo-read')
-      const deg = (r: number) => `${Math.round((r * 180) / Math.PI)}°`
-      if (read) read.textContent = `YAW ${deg(((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI))} · PITCH ${deg(-pitch)}`
     }
 
     function draw(now: number) {
@@ -1520,7 +1517,6 @@ export const GraphCanvas = forwardRef<GraphHandle, Props>(function GraphCanvas({
             <line className="y" x1="20" y1="20" x2="20" y2="5" />
             <line className="z" x1="20" y1="20" x2="12" y2="28" />
           </svg>
-          <span className="gizmo-read mono" />
         </div>
       )}
     </div>

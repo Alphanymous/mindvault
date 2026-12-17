@@ -87,3 +87,12 @@
 - **Verified in headless Chromium** against the dev server at 390 px and 1280 px, dark theme: layout, preview zoom, focus link, inspector scores. Unit tests cover the streak and similarity functions.
 - **Left out on purpose**: the mock's invented metrics (Cognitive Load, PageRank 0.98, "94% synthesized"), FPS / Z readouts and the user avatar; there is no real data behind them. Similarity is word overlap (TF-IDF cosine), not embeddings, so it reads low for short notes.
 - **Not checked**: light theme for the new top bar and cards, and dictation in the quick log on a real phone.
+
+## UI audit fixes (after design pass 3)
+
+- **Mockup wording rolled back** on Home, Daily, Graph, the top bar and the tab bar: plain words again (Items, Connections, Unlinked, Captured today, Intentions, Quick log, Connections, Next connection). The layout and behaviour from pass 3 stay. "100% synthesized" is "100% linked", and the phone tab that opened Home is called Home; the graph lives under Recall, which lights up on the graph.
+- **One link average**: Clusters' "Connections per note" now uses the same number as Home (links touching a note, each pair once), instead of outgoing links per item.
+- **Previews and titles**: list previews drop task boxes, callout markers and a first heading repeating the title. The note view hides a first heading that repeats the title; it stays in the page so highlight offsets don't move.
+- **Accessibility**: axe-core reports no violations on Home, Daily, Library, Prompts, Graph, Clusters, Settings and a note, at 1280 px and 390 px, dark and light (checked in headless Chromium against the dev server). Fixed: names that hid the visible text (streak pill, top-bar brand, week days), heading order, an `h1` on Graph and notes, labelled task checkboxes, unique landmarks, a focus ring on the Daily quick log, 24 px minimum targets (44 px on touch) for See all, tag remove and Clusters folders. The yaw / pitch read-out in 3D Space is gone; the axis marker stays.
+- **Not checked**: screen readers themselves (only axe), text contrast over the glass gradients (axe can't measure it), and the edge fade on sideways-scrolling rows on a real phone.
+

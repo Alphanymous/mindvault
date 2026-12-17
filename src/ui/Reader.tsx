@@ -42,14 +42,14 @@ export function HighlightsPanel({ item, onGo }: { item: Item; onGo?(a: Annotatio
   if (anns.length === 0) {
     return (
       <section className="panel">
-        <h4>Highlights</h4>
+        <h2>Highlights</h2>
         <p className="muted small">Select text while reading and pick a color to highlight it. Each highlight can become its own linked note.</p>
       </section>
     )
   }
   return (
     <section className="panel">
-      <h4>Highlights ({anns.length})</h4>
+      <h2>Highlights ({anns.length})</h2>
       <ul className="hl-list">
         {anns.map((a) => (
           <li key={a.id} className={`hl-item hl-${a.color}`}>

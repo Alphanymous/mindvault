@@ -74,7 +74,7 @@ export function DailyPage({ date }: { date?: string }) {
         </div>
         <div className="week-strip" role="group" aria-label="This week">
           {week.map((d) => (
-            <button key={d} className={`week-day ${d === iso ? 'on' : ''} ${d === today ? 'today' : ''}`} onClick={() => goDay(d)} aria-pressed={d === iso} aria-label={fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}>
+            <button key={d} className={`week-day ${d === iso ? 'on' : ''} ${d === today ? 'today' : ''}`} onClick={() => goDay(d)} aria-pressed={d === iso} title={fmt(d, { weekday: 'long', day: 'numeric', month: 'long' })}>
               {d === today && <span className="today-ping" aria-hidden="true" />}
               <small>{fmt(d, { weekday: 'short' })}</small>
               <b className="mono">{Number(d.slice(8))}</b>
@@ -91,7 +91,7 @@ export function DailyPage({ date }: { date?: string }) {
           <span className="meta-chip green mono"><Icon name="bolt" size={13} /> {dayItems.length} captured</span>
           <span className="meta-words mono">{words} words</span>
         </div>
-        <h1 className="daily-title">Daily Chronicle — {fmt(iso, { month: 'short', day: 'numeric' })}</h1>
+        <h1 className="daily-title">{fmt(iso, { day: 'numeric', month: 'long' })}</h1>
         {quote && (
           <a className="daily-quote" href={href({ name: 'item', id: quote.id })} title={`From “${quote.title}”`}>
             “{previewText(quote.content, 120)}” <small>— {quote.title}</small>
@@ -102,11 +102,11 @@ export function DailyPage({ date }: { date?: string }) {
 
         <div className="daily-stream">
           <div className="daily-sub">
-            <h2><Icon name="pulse" size={15} /> Chronological Stream</h2>
-            <span className="caps">{dayItems.length} {dayItems.length === 1 ? 'node' : 'nodes'} added</span>
+            <h2><Icon name="pulse" size={15} /> Captured this day</h2>
+            <span className="caps">{dayItems.length} {dayItems.length === 1 ? 'note' : 'notes'} added</span>
           </div>
           {dayItems.length === 0 ? (
-            <p className="muted small">No nodes ingested on this day{iso === today ? ' yet. Log a flash of insight below, or capture something with +.' : '.'}</p>
+            <p className="muted small">Nothing captured on this day{iso === today ? ' yet. Log a thought below, or capture something with +.' : '.'}</p>
           ) : (
             dayItems.map((i) => <StreamEntry key={i.id} item={i} backlinks={links.backlinks.get(i.id)?.length ?? 0} />)
           )}
@@ -136,8 +136,8 @@ function Intentions({ tasks, onToggle, onAdd }: { tasks: ReturnType<typeof parse
   return (
     <div className="intentions">
       <div className="daily-sub">
-        <h2><Icon name="task" size={15} /> Intentions &amp; Synapse Targets</h2>
-        {tasks.length > 0 && <span className="mono green small">{done} / {tasks.length} resolved</span>}
+        <h2><Icon name="task" size={15} /> Intentions</h2>
+        {tasks.length > 0 && <span className="mono green small">{done} / {tasks.length} done</span>}
       </div>
       {tasks.length > 0 && (
         <ul className="intent-list">
@@ -153,7 +153,7 @@ function Intentions({ tasks, onToggle, onAdd }: { tasks: ReturnType<typeof parse
       )}
       <div className="intent-add">
         <Icon name="plus" size={15} />
-        <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder="Set a synapse target for the day" aria-label="New intention" />
+        <input value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && add()} placeholder="Add an intention for the day" aria-label="New intention" />
         {text.trim() && <button className="btn small" onClick={add}>Add</button>}
       </div>
     </div>
@@ -187,8 +187,8 @@ function Pictures({ pictures }: { pictures: { id: string; item: Item }[] }) {
   return (
     <div className="daily-pictures">
       <div className="daily-sub">
-        <h2><Icon name="image" size={15} /> Captured Visual Artifacts</h2>
-        <span className="small blue">{pictures.length} {pictures.length === 1 ? 'item' : 'items'}</span>
+        <h2><Icon name="image" size={15} /> Pictures from the day</h2>
+        <span className="small blue">{pictures.length} {pictures.length === 1 ? 'picture' : 'pictures'}</span>
       </div>
       <div className="picture-grid" ref={root}>
         {pictures.map((p) => (
