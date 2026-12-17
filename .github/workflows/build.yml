@@ -1,10 +1,16 @@
 name: Build
 
+# push runs only on main, so a PR branch gets one run (the pull_request one), never two.
+# pull_request has no branch filter, so stacked PRs into feature branches get CI too.
 on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+
+# a new push to a PR cancels its older run; main keeps every run
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   test:
