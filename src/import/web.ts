@@ -21,6 +21,13 @@ declare global {
         rpc(msg: unknown): Promise<Record<string, unknown>>
       }
       captureScreenshot?: () => Promise<{ data: Uint8Array<ArrayBuffer>; name: string; mime: string; size: number }>
+      /** Scheduled backups (data/autoBackup): files in Documents/Mindvault backups. */
+      backup?: {
+        /** Writes the file, keeps the newest few, returns the full path. */
+        write(name: string, text: string): Promise<string>
+        folder(): Promise<string>
+        open(): Promise<void>
+      }
     }
   }
 }

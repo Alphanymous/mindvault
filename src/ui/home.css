@@ -126,3 +126,9 @@
 
 /* Library cards: the same serif titles as the capture cards, so notes read like notes everywhere. */
 .tile h3 { font-family: var(--serif); font-size: 17.5px; line-height: 23px; font-weight: 600; letter-spacing: -.005em; }
+
+/* Backup reminder (BackupNudge) */
+.backup-nudge { flex-direction: row; align-items: center; gap: 10px 14px; flex-wrap: wrap; padding: 14px 16px; margin-bottom: 16px; border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+.backup-nudge > svg { color: var(--warn); flex-shrink: 0; }
+.backup-nudge p { flex: 1 1 260px; margin: 0; min-width: 0; }
+.backup-nudge .row { margin: 0; }

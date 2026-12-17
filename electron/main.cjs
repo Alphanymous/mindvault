@@ -181,6 +181,29 @@ ipcMain.handle('mv:folder:clear', (event) => {
   saveConfig()
   return folderInfo()
 })
+// Scheduled backups: one JSON file a week in Documents/Mindvault backups, newest KEEP_BACKUPS kept.
+const KEEP_BACKUPS = 8
+const backupDir = () => path.join(app.getPath('documents'), 'Mindvault backups')
+ipcMain.handle('mv:backup:folder', (event) => (fromMainWindow(event) ? backupDir() : null))
+ipcMain.handle('mv:backup:open', async (event) => {
+  if (!fromMainWindow(event)) return
+  fs.mkdirSync(backupDir(), { recursive: true })
+  await shell.openPath(backupDir())
+})
+ipcMain.handle('mv:backup:write', async (event, name, text) => {
+  if (!fromMainWindow(event)) throw new Error('Not allowed')
+  // Only our own file names: nothing can write outside the folder.
+  if (typeof name !== 'string' || !/^mindvault-backup-[\w-]+\.json$/.test(name) || typeof text !== 'string') throw new Error('Bad backup')
+  const dir = backupDir()
+  await fs.promises.mkdir(dir, { recursive: true })
+  const file = path.join(dir, name)
+  // Write then rename, so a crash never leaves a half-written file under the real name.
+  await fs.promises.writeFile(`${file}.part`, text, 'utf8')
+  await fs.promises.rename(`${file}.part`, file)
+  const old = (await fs.promises.readdir(dir)).filter((f) => /^mindvault-backup-.+\.json$/.test(f)).sort().reverse().slice(KEEP_BACKUPS)
+  for (const f of old) await fs.promises.unlink(path.join(dir, f)).catch(() => {})
+  return file
+})
 ipcMain.handle('mv:folder:rpc', async (event, msg) => {
   if (!fromMainWindow(event)) return { ok: false, error: 'not allowed' }
   if (!config.syncFolder || !isDirectory(config.syncFolder)) return { ok: false, error: 'The sync folder is not available. Is it connected?' }
