@@ -3,12 +3,13 @@
 A local-first personal knowledge base in the spirit of Obsidian, but simpler and nicer to look at.
 Save notes, PDFs, web pages, reusable AI prompts and files. Everything **files itself** (type, folder and tags are picked for you), linked into a **living knowledge graph**, searchable from anywhere, and optionally **synced through your own Google Drive**.
 
-One TypeScript/React codebase, three targets:
+One TypeScript/React codebase, four targets:
 
 | Target | How | Output |
 | --- | --- | --- |
 | Website / installable PWA | Vite + `vite-plugin-pwa` | `dist/` |
 | Windows app | Electron + electron-builder | `release/Mindvault Setup *.exe`, `release/Mindvault *.exe` (portable) |
+| Linux app | Electron + electron-builder (`npm run dist:linux`) | `release/Mindvault-*-linux-x86_64.AppImage`, `release/Mindvault-*-linux-x64.tar.gz` |
 | Android app | Capacitor | `release/Mindvault-debug.apk` (needs JDK + Android SDK, see below) |
 
 Only [Obsidian](https://obsidian.md/) was used as a feature reference. All code here is original.
