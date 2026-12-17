@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { buildBackup, restoreBackup, saveTextFile } from '../../data/backup'
 import { itemsDb } from '../../data/db'
+import { PROTECTION_TEXT, storageProtection, type StorageProtection } from '../../data/persist'
 import { addSampleNotes } from '../../data/sample'
 import { useAppState } from '../../data/store'
 import { Icon } from '../Icon'
@@ -17,6 +18,10 @@ export function DataTab() {
   useEffect(() => {
     void navigator.storage?.estimate?.().then((e) => setUsage({ used: e.usage, quota: e.quota }))
   }, [items.length])
+  const [protection, setProtection] = useState<StorageProtection | null>(null)
+  useEffect(() => {
+    void storageProtection().then(setProtection)
+  }, [])
 
   const counts = (['note', 'pdf', 'web', 'prompt', 'file'] as const).map((t) => [t, live.filter((i) => i.type === t).length] as const)
 
@@ -65,6 +70,16 @@ export function DataTab() {
           {live.length} items on this device: {counts.filter(([, n]) => n).map(([t, n]) => `${n} ${t}${n === 1 ? '' : 's'}`).join(', ') || 'nothing yet'}.
           {usage.used ? ` Using ${formatBytes(usage.used)}${usage.quota ? ` of ${formatBytes(usage.quota)} available` : ''}.` : ''}
         </p>
+        {protection && (
+          <p className={protection === 'at-risk' ? 'storage-risk' : 'muted'} role={protection === 'at-risk' ? 'alert' : undefined}>
+            {PROTECTION_TEXT[protection]}
+          </p>
+        )}
+        {protection === 'at-risk' && (
+          <div className="row">
+            <button className="btn" onClick={() => void storageProtection(true).then(setProtection)}>Ask the browser to keep it</button>
+          </div>
+        )}
       </Section>
 
       <TidyCard />

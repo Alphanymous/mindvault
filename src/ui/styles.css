@@ -881,3 +881,6 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
 
 /* Read by screen readers, not shown. */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Settings > Data: the browser may clear the vault on its own */
+.storage-risk { color: var(--warn); margin: 6px 0 0; }

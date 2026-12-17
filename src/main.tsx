@@ -14,10 +14,13 @@ import { initStore } from './data/store'
 import { registerPeerHost } from './sync/peerHost'
 import { setupServiceWorker } from './pwa'
 import { watchUncaughtErrors } from './data/errorLog'
+import { storageProtection } from './data/persist'
 
 watchUncaughtErrors()
 registerPeerHost()
 setupServiceWorker()
+// Ask the browser not to clear the vault when space runs low (see Settings > Data for the answer).
+void storageProtection()
 initStore().finally(() => {
   createRoot(document.getElementById('root')!).render(
     <StrictMode>
