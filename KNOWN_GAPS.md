@@ -99,3 +99,8 @@
 - **One-time "Drag to orbit · pinch to zoom" hint** the first time 3D Space opens at phone width (stands in for the hidden mode line). Goes on the first touch or after 5 s and is remembered on the device. Verified in Chromium with touch emulation at 390 px: shown once, gone after 5 s and after a tap, not shown again after a reload, not shown in Cloud or on desktop, shown when switching from Cloud to 3D. **Not checked** on a real phone.
 - **Not checked**: screen readers themselves (only axe), text contrast over the glass gradients (axe can't measure it), and the edge fade on sideways-scrolling rows on a real phone.
 
+
+## Share sheet duplicates (Android)
+- One share now saves one document. Apps that share a file usually also send its name, a link to it or (for text files) its whole text; that text is no longer saved as a second note. A real caption alongside a file is still kept as its own note (`src/import/sharePlan.ts`, tested).
+- Reopening the app from Recents, or Android restoring it after stopping it in the background, no longer imports the last share again (`ShareReceiverPlugin.remember`, `MainActivity.onCreate`).
+- Not verified: the Java changes were not compiled here (no Android SDK; PR CI does not build Android) and not tried on a phone. Edge case: if Android stops the app between receiving a share and the app reading it, that share is dropped rather than imported twice.

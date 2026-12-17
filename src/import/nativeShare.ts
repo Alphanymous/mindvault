@@ -1,20 +1,8 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { toast } from '../ui/toast'
 import { captureFile, captureShared } from './capture'
+import { planShare, type SharedFile, type SharedPayload } from './sharePlan'
 
-interface SharedFile {
-  name: string
-  mime: string
-  b64?: string
-  tooLarge?: boolean
-}
-interface SharedPayload {
-  /** Set by the widget / launcher shortcuts: capture | dictate | search | prompts */
-  shortcut?: string
-  text?: string
-  subject?: string
-  files?: SharedFile[]
-}
 interface ShareReceiverPlugin {
   getPending(): Promise<{ items: SharedPayload[] }>
   addListener(event: 'shareReceived', cb: () => void): Promise<PluginListenerHandle>
@@ -36,8 +24,6 @@ function fileFrom(f: SharedFile): File {
 export function initNativeShare(): () => void {
   if (!Capacitor.isNativePlatform()) return () => {}
   const plugin = registerPlugin<ShareReceiverPlugin>('ShareReceiver')
-  let saved = 0
-
   const drain = async () => {
     let batch: SharedPayload[]
     try {
@@ -45,19 +31,21 @@ export function initNativeShare(): () => void {
     } catch {
       return
     }
-    saved = 0
+    let saved = 0
     for (const p of batch) {
       if (p.shortcut) {
         window.dispatchEvent(new CustomEvent('mv:quick', { detail: p.shortcut }))
         continue
       }
-      if (p.text?.trim() || p.subject?.trim()) {
-        const r = await captureShared({ text: p.text, title: p.subject })
+      // One share, one document: text that only repeats the file (its name, link or content) is not saved again.
+      const plan = planShare(p)
+      if (plan.note) {
+        const r = await captureShared(plan.note)
         if (r.item) saved++
         if (r.warning) toast(r.warning, 'warn')
         if (r.error) toast(r.error, 'error')
       }
-      for (const f of p.files ?? []) {
+      for (const f of plan.files) {
         if (f.tooLarge || !f.b64) {
           toast(`${f.name} is too large to import from the share sheet (40 MB limit).`, 'warn')
           continue
