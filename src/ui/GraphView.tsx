@@ -35,6 +35,12 @@ const VIEWS: { id: GraphViewKind; label: string; icon: string; mode: string }[] 
   { id: 'atlas', label: 'Atlas', icon: 'cluster', mode: 'Atlas · tap a region to fly in' },
 ]
 const VIEW_KEY = 'mv.graph.view'
+/** Set once the phone has shown "drag to orbit": the mode line saying it is hidden at phone width. */
+const ORBIT_HINT_KEY = 'mv.graph.orbitHintSeen'
+const ORBIT_HINT_MS = 5000
+const orbitHintSeen = () => {
+  try { return localStorage.getItem(ORBIT_HINT_KEY) === '1' } catch { return true }
+}
 const storedView = (): GraphViewKind => {
   try {
     const v = localStorage.getItem(VIEW_KEY)
@@ -62,6 +68,7 @@ export function GraphView({ focus }: { focus?: string }) {
   const [localOnly, setLocalOnly] = useState(false)
   const [spin, setSpin] = useState(true)
   const [sound, setSound] = useState(soundOn)
+  const [orbitHint, setOrbitHint] = useState(false)
   const [allLinks, setAllLinks] = useState(false)
   const [resultIdx, setResultIdx] = useState(0)
   const [searchFocused, setSearchFocused] = useState(false)
@@ -194,6 +201,19 @@ export function GraphView({ focus }: { focus?: string }) {
   }, [])
   useEffect(() => setResultIdx(0), [q])
 
+  // First time 3D Space opens on a phone, say it can be turned; gone on the first touch or after a few seconds.
+  useEffect(() => {
+    if (view !== 'space' || !matchMedia('(max-width: 820px)').matches || orbitHintSeen()) return
+    setOrbitHint(true)
+    try { localStorage.setItem(ORBIT_HINT_KEY, '1') } catch { /* shown again next time: harmless */ }
+  }, [view])
+  // The timer hangs off the hint itself, so a re-run of the effect above (which finds it seen) can't strand it.
+  useEffect(() => {
+    if (!orbitHint) return
+    const t = setTimeout(() => setOrbitHint(false), ORBIT_HINT_MS)
+    return () => clearTimeout(t)
+  }, [orbitHint])
+
   const chooseView = (v: GraphViewKind) => {
     setView(v)
     try {
@@ -306,7 +326,10 @@ export function GraphView({ focus }: { focus?: string }) {
         </div>
       </div>
 
-      <div className="graph-stage" ref={stageRef}>
+      <div className="graph-stage" ref={stageRef} onPointerDownCapture={() => setOrbitHint(false)}>
+        {orbitHint && live.length > 0 && (
+          <p className="orbit-hint glass" role="status"><Icon name="cube" size={15} /> Drag to orbit · pinch to zoom</p>
+        )}
         {live.length === 0 ? (
           <div className="empty center">
             <h2>Your graph starts with your first note</h2>

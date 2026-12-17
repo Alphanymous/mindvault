@@ -128,7 +128,7 @@ const COMET_GAP = 0.028
 /** Above this many lines, the soft glow pass under them is skipped to keep frames cheap. */
 const EDGE_GLOW_LIMIT = 2500
 /** Floating panels a label must never sit under, looked up in the page around the canvas. */
-const PANELS = '.graph-search-wrap, .graph-hud, .atlas, .graph-settings, .graph-panel, .graph-card, .graph-zoom, .graph-options-btn, .galaxy-cta, .galaxy-zoom, .galaxy-focus, .graph-gizmo'
+const PANELS = '.graph-search-wrap, .graph-hud, .atlas, .graph-settings, .graph-panel, .graph-card, .graph-zoom, .graph-options-btn, .galaxy-cta, .galaxy-zoom, .galaxy-focus, .graph-gizmo, .orbit-hint'
 /** The phone's bottom tab bar, a panel only where it lies over the canvas. */
 const TAB_BAR = '.tabbar'
 /** Clearance around panels; also covers the card's 8 px pop-in offset while it animates. */

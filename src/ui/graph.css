@@ -185,3 +185,14 @@
 }
 @keyframes sheet-up { from { transform: translateY(16px); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .live-dot, .graph-page .graph-card.inspector { animation: none; } }
+
+/* One-time phone hint for 3D Space: top centre of the canvas, clear of the control pod, no pointer events, so the first drag goes to the graph. */
+.orbit-hint {
+  position: absolute; left: 50%; top: 14px; z-index: 5; transform: translateX(-50%); margin: 0;
+  display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 999px;
+  font-size: 14px; font-weight: 500; color: var(--text); white-space: nowrap; pointer-events: none;
+  animation: orbit-hint-in .3s ease-out;
+}
+.orbit-hint .icon { color: var(--green); }
+@keyframes orbit-hint-in { from { opacity: 0; transform: translate(-50%, 6px); } }
+@media (prefers-reduced-motion: reduce) { .orbit-hint { animation: none; } }
