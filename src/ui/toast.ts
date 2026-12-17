@@ -4,7 +4,8 @@ export interface Toast {
   id: number
   text: string
   kind: 'ok' | 'warn' | 'error'
-  action?: { label: string; href: string }
+  /** A link to follow, or something to run (Undo). */
+  action?: { label: string; href: string; run?: never } | { label: string; run: () => void; href?: never }
 }
 
 let toasts: Toast[] = []
@@ -15,7 +16,8 @@ export function toast(text: string, kind: Toast['kind'] = 'ok', action?: Toast['
   const t: Toast = { id: nextId++, text, kind, action }
   toasts = [...toasts, t].slice(-4)
   listeners.forEach((l) => l())
-  setTimeout(() => dismiss(t.id), kind === 'ok' ? 3200 : 6000)
+  // Something to run (Undo) needs time to be read and tapped.
+  setTimeout(() => dismiss(t.id), action?.run ? 8000 : kind === 'ok' ? 3200 : 6000)
 }
 
 export function dismiss(id: number) {

@@ -19,6 +19,24 @@ describe('search', () => {
     const r = search(items, 'graph')
     expect(r.map((h) => h.item.title)).toEqual(['Graph theory basics', 'Cooking'])
   })
+  it('sees an edit at once: the cached text belongs to the old item object', () => {
+    const before = mk('Plain', 'nothing here')
+    expect(search([before], 'zebra')).toEqual([])
+    const after = { ...before, content: 'a zebra appears' }
+    const [hit] = search([after], 'zebra')
+    expect(hit.item).toBe(after)
+    expect(hit.snippet).toContain('zebra')
+  })
+  it('builds snippets for the shown hits only, and still returns the best ones first', () => {
+    const many = Array.from({ length: 50 }, (_, i) => mk(`Note ${i}`, `alpha ${'x '.repeat(i)}`))
+    const top = search([...many, mk('alpha', 'alpha')], 'alpha', 5)
+    expect(top).toHaveLength(5)
+    expect(top[0].item.title).toBe('alpha')
+    expect(top.every((h) => h.snippet.includes('alpha'))).toBe(true)
+  })
+  it('matches tags whatever their case', () => {
+    expect(search([mk('Plan', '', { tags: ['AI'] })], 'ai').map((h) => h.item.title)).toEqual(['Plan'])
+  })
   it('requires all terms but matches tags', () => {
     expect(search(items, 'graph food').map((h) => h.item.title)).toEqual(['Cooking'])
   })

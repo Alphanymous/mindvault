@@ -104,3 +104,10 @@
 - One share now saves one document. Apps that share a file usually also send its name, a link to it or (for text files) its whole text; that text is no longer saved as a second note. A real caption alongside a file is still kept as its own note (`src/import/sharePlan.ts`, tested).
 - Reopening the app from Recents, or Android restoring it after stopping it in the background, no longer imports the last share again (`ShareReceiverPlugin.remember`, `MainActivity.onCreate`).
 - Not verified: the Java changes were not compiled here (no Android SDK; PR CI does not build Android) and not tried on a phone. Edge case: if Android stops the app between receiving a share and the app reading it, that share is dropped rather than imported twice.
+
+## Data safety (persistent storage, Trash, versions, backups) and search speed
+- The browser is asked to keep the vault (`navigator.storage.persist`); Settings > Data says whether it agreed. Headless Chrome refused, as a plain Chrome tab often will until the site is installed or used a lot. Firefox shows its own permission prompt at start-up. Not tried in Firefox or Safari.
+- Trash: deleted items (here, by Tidy up, or synced from another device) stay 30 days per device with their files; Undo on the delete toast. Version history: last 20 versions per note, one per 10 minutes of editing plus one whenever sync or a restore replaces the text. Neither is synced. Database is now version 2; the upgrade from version 1 was checked in Chromium with existing notes.
+- Trash and versions are not in backup files (a backup holds live items only).
+- Weekly backups: the desktop app writes `Documents/Mindvault backups/mindvault-backup-YYYY-MM-DD.json` and keeps the newest 8. Not run here (no Electron display); the IPC handler was only syntax-checked. Browser and Android get a Home reminder instead, since they can't save a file without a tap.
+- Search and related notes: measured on 5,300 generated notes (33 MB): search ~80 ms -> ~7 ms per keystroke, similarity index rebuild after an edit ~2.6 s -> ~70 ms (server CPU; phones are slower). The first build after start-up is still ~2.6 s at that size.

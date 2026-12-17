@@ -9,6 +9,7 @@ import type { GraphNode, Item } from '../core/types'
 import { useAppState } from '../data/store'
 import { useUsage } from '../data/usage'
 import { addSampleNotes } from '../data/sample'
+import { BackupNudge } from './BackupNudge'
 import { newNote, newPrompt } from './commands'
 import { GraphCanvas, type GraphHandle } from './GraphCanvas'
 import { Icon } from './Icon'
@@ -135,6 +136,8 @@ export function Home({ onSearch, onCapture }: { onSearch(): void; onCapture(): v
         <Stat label="Unlinked" icon="pulse" value={pulse.unlinked.length} href={lonely ? href({ name: 'item', id: lonely.id }) : href({ name: 'graph' })}
           note={pulse.unlinked.length ? 'notes on their own' : <em className="up">all linked</em>} />
       </div>
+
+      <BackupNudge items={pulse.notes} />
 
       {pinned.length > 0 && (
         <div className="pin-row" aria-label="Pinned">

@@ -28,6 +28,8 @@ import { ShortcutsHelp } from './ShortcutsHelp'
 import { runShortcut, type AppActions } from './commands'
 import { href, useRoute, type Route } from './router'
 import { dismiss, toast, useToasts } from './toast'
+import { runAutoBackup } from '../data/autoBackup'
+import { logError } from '../data/errorLog'
 import { TYPE_META } from './util'
 
 const AUTO_SYNC_MS = 5 * 60_000
@@ -168,6 +170,17 @@ export function App() {
       })
     }
     return initNativeShare()
+  }, [])
+
+  // weekly backup to Documents/Mindvault backups (desktop app only; elsewhere Home shows a reminder)
+  useEffect(() => {
+    const tick = () =>
+      void runAutoBackup()
+        .then((path) => path && toast('Weekly backup saved', 'ok', { label: 'Show', run: () => void window.mindvault?.backup?.open() }))
+        .catch((e) => logError('backup', e))
+    const first = setTimeout(tick, 20_000)
+    const iv = setInterval(tick, 6 * 60 * 60 * 1000)
+    return () => { clearTimeout(first); clearInterval(iv) }
   }, [])
 
   // background sync
@@ -354,7 +367,9 @@ export function App() {
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.kind}`} role={t.kind === 'error' ? 'alert' : undefined}>
             <span>{t.text}</span>
-            {t.action && <a href={t.action.href} onClick={() => dismiss(t.id)}>{t.action.label}</a>}
+            {t.action?.run ? (
+              <button className="toast-action" onClick={() => { dismiss(t.id); t.action?.run?.() }}>{t.action.label}</button>
+            ) : t.action && <a href={t.action.href} onClick={() => dismiss(t.id)}>{t.action.label}</a>}
             <button className="toast-close" onClick={() => dismiss(t.id)} aria-label="Dismiss"><Icon name="x" size={14} /></button>
           </div>
         ))}

@@ -66,9 +66,28 @@ function docText(item: Item): string {
   return `${item.title} ${item.title} ${item.title} ${item.tags.join(' ')} ${item.tags.join(' ')} ${item.content.slice(0, 20000)}`
 }
 
-function weigh(terms: string[], idf: Map<string, number>): { vec: Vec; norm: number } {
+function countTerms(terms: string[]): Map<string, number> {
   const counts = new Map<string, number>()
   for (const t of terms) counts.set(t, (counts.get(t) ?? 0) + 1)
+  return counts
+}
+
+/**
+ * Term counts per item. Items are never changed in place (an edit makes a new object), so this can't go stale:
+ * rebuilding the index after one edit only tokenizes that note, not the whole vault.
+ */
+const termCache = new WeakMap<Item, Map<string, number>>()
+function itemTerms(item: Item): Map<string, number> {
+  let c = termCache.get(item)
+  if (!c) {
+    c = countTerms(termsOf(docText(item)))
+    termCache.set(item, c)
+  }
+  return c
+}
+
+function weigh(terms: string[] | Map<string, number>, idf: Map<string, number>): { vec: Vec; norm: number } {
+  const counts = Array.isArray(terms) ? countTerms(terms) : terms
   const vec: Vec = new Map()
   let sq = 0
   for (const [t, c] of counts) {
@@ -81,9 +100,9 @@ function weigh(terms: string[], idf: Map<string, number>): { vec: Vec; norm: num
 
 export function buildIndex(items: Item[]): SimilarityIndex {
   const live = items.filter((i) => !i.deleted)
-  const docs = live.map((i) => ({ id: i.id, terms: termsOf(docText(i)) }))
+  const docs = live.map((i) => ({ id: i.id, terms: itemTerms(i) }))
   const df = new Map<string, number>()
-  for (const d of docs) for (const t of new Set(d.terms)) df.set(t, (df.get(t) ?? 0) + 1)
+  for (const d of docs) for (const t of d.terms.keys()) df.set(t, (df.get(t) ?? 0) + 1)
   const n = Math.max(docs.length, 1)
   const idf = new Map<string, number>()
   for (const [t, c] of df) idf.set(t, Math.log(1 + n / c))

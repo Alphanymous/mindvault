@@ -16,6 +16,11 @@ contextBridge.exposeInMainWorld('mindvault', {
     rpc: (msg) => ipcRenderer.invoke('mv:folder:rpc', msg),
   },
   captureScreenshot: () => ipcRenderer.invoke('mv:capture-screenshot'),
+  backup: {
+    write: (name, text) => ipcRenderer.invoke('mv:backup:write', name, text),
+    folder: () => ipcRenderer.invoke('mv:backup:folder'),
+    open: () => ipcRenderer.invoke('mv:backup:open'),
+  },
   // Requests from the phone / browser clipper arrive here; the page answers with its own data.
   onRpc: (handler) => {
     ipcRenderer.removeAllListeners('mv:rpc')

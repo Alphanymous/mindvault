@@ -333,7 +333,8 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 
 .toasts { position: fixed; bottom: calc(22px + var(--safe-b)); left: 50%; transform: translateX(-50%); width: max-content; max-width: 92vw; display: flex; flex-direction: column; gap: 8px; z-index: 80; align-items: center; pointer-events: none; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 11px 16px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: var(--shadow); font-size: 14px; animation: pop .2s ease; max-width: min(520px, 92vw); }
-.toast a { color: var(--accent); font-weight: 650; white-space: nowrap; }
+.toast a, .toast-action { color: var(--accent); font-weight: 650; white-space: nowrap; }
+.toast-action { background: none; border: 0; padding: 4px 2px; font: inherit; font-weight: 650; cursor: pointer; min-height: 24px; }
 .toast.error { border-color: var(--danger); } .toast.warn { border-color: var(--warn); }
 .tabbar { display: none; }
 
@@ -694,7 +695,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
 .page-head h1 { background: linear-gradient(100deg, var(--text) 40%, color-mix(in srgb, var(--blue) 70%, var(--text))); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .empty-art { background: var(--grad-soft); color: var(--green); box-shadow: 0 0 40px -6px color-mix(in srgb, var(--blue) 50%, transparent); }
 .toast { background: color-mix(in srgb, var(--surface-2) 92%, transparent); backdrop-filter: blur(14px); }
-.toast a { color: var(--green); }
+.toast a, .toast-action { color: var(--green); }
 .palette-list li.on { background: var(--grad-soft); }
 .prose a.wikilink { color: var(--blue); background: color-mix(in srgb, var(--blue) 12%, transparent); }
 ::selection { background: color-mix(in srgb, var(--blue) 40%, transparent); }
@@ -881,3 +882,17 @@ input:focus, select:focus, textarea:focus { border-color: var(--blue); box-shado
 
 /* Read by screen readers, not shown. */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/* Settings > Data: the browser may clear the vault on its own */
+.storage-risk { color: var(--warn); margin: 6px 0 0; }
+.db-blocked { position: fixed; inset: 16px 16px auto; z-index: 1000; padding: 12px 16px; border-radius: 12px; background: var(--panel, #222); color: var(--warn); border: 1px solid var(--warn); }
+
+/* Earlier versions of a note (item side panel) */
+.versions summary { cursor: pointer; padding: 6px 0; min-height: 24px; }
+.version-text { white-space: pre-wrap; max-height: 240px; overflow: auto; font-size: 12.5px; margin: 6px 0 8px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--surface-2, #222) 70%, transparent); }
+
+/* Settings > Data: Trash */
+.trash-list { list-style: none; margin: 8px 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; max-height: 360px; overflow: auto; min-width: 0; }
+.trash-list li { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.trash-list li > svg, .trash-list li > .btn { flex-shrink: 0; }
+.trash-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

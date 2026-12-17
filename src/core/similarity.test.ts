@@ -28,4 +28,17 @@ describe('similarity', () => {
     expect(similarity(index, a.id, b.id)).toBeCloseTo(similarity(index, b.id, a.id))
     expect(similarity(index, a.id, 'missing')).toBe(0)
   })
+
+  it('rebuilding after an edit uses the new text and matches a fresh build', () => {
+    const a = item('Vector search', 'Nearest neighbour search over embedding vectors.')
+    const b = item('Sourdough', 'Feed the starter flour and water.')
+    const c = item('Bread', 'Bake the loaf in a hot oven.')
+    buildIndex([a, b, c])
+    const edited = { ...b, content: 'Nearest neighbour search over embedding vectors, for bread recipes.' }
+    const index = buildIndex([a, edited, c])
+    expect(similarity(index, a.id, edited.id)).toBeGreaterThan(similarity(buildIndex([a, b, c]), a.id, b.id))
+    // Same numbers as a build that never saw the old text.
+    const fresh = buildIndex([{ ...a }, { ...edited }, { ...c }])
+    expect(similarity(index, a.id, edited.id)).toBeCloseTo(similarity(fresh, a.id, edited.id))
+  })
 })

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { normalizeTag, parseInlineTags } from '../core/markdown'
 import type { Annotation, GraphNode, Item } from '../core/types'
-import { deleteItem, getBlob, updateItem, useAppState } from '../data/store'
+import { deleteItem, getBlob, restoreFromTrash, updateItem, useAppState } from '../data/store'
 import { openOrCreateNote } from './commands'
 import { useRelated } from '../data/meaning'
 import { markOpened } from '../data/usage'
 import { Editor } from './item/Editor'
 import { Mentions } from './item/Mentions'
+import { VersionsPanel } from './item/VersionsPanel'
 import { Crumbs, LinkStrip, MetaChips } from './item/NoteHeader'
 import { Icon } from './Icon'
 import { PdfReader } from './PdfReader'
@@ -80,8 +81,12 @@ function ItemBody({ item, page }: { item: Item; page?: number }) {
 
   const remove = async () => {
     if (!confirm(`Delete "${item.title}"?`)) return
-    await deleteItem(item.id)
-    toast('Deleted')
+    const id = item.id
+    await deleteItem(id)
+    toast('Moved to Trash', 'ok', {
+      label: 'Undo',
+      run: () => void restoreFromTrash(id).then((back) => back && go({ name: 'item', id })),
+    })
     history.length > 1 ? history.back() : go({ name: 'library' })
   }
 
@@ -213,6 +218,7 @@ function ItemBody({ item, page }: { item: Item; page?: number }) {
         <LinkList title={`Linked from (${backlinks.length})`} items={backlinks} empty="No notes link here yet." />
         <LinkList title={`Links to (${outgoing.length})`} items={outgoing} empty="Use [[Note title]] to link." />
         </div>
+        <VersionsPanel item={item} onRestored={(v) => { setDraft(v.content); setTitle(v.title) }} />
         {missing.length > 0 && (
           <section className="panel">
             <h2>Not created yet</h2>
