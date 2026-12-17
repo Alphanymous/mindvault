@@ -331,9 +331,9 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--a
 .file-list li { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 0; color: var(--muted); font-size: 14px; }
 .file-list .icon-btn { margin-left: auto; width: 26px; height: 26px; }
 
-.toasts { position: fixed; bottom: calc(22px + var(--safe-b)); left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 80; align-items: center; pointer-events: none; }
+.toasts { position: fixed; bottom: calc(22px + var(--safe-b)); left: 50%; transform: translateX(-50%); width: max-content; max-width: 92vw; display: flex; flex-direction: column; gap: 8px; z-index: 80; align-items: center; pointer-events: none; }
 .toast { pointer-events: auto; display: flex; align-items: center; gap: 14px; padding: 11px 16px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border-strong); box-shadow: var(--shadow); font-size: 14px; animation: pop .2s ease; max-width: min(520px, 92vw); }
-.toast a { color: var(--accent); font-weight: 650; }
+.toast a { color: var(--accent); font-weight: 650; white-space: nowrap; }
 .toast.error { border-color: var(--danger); } .toast.warn { border-color: var(--warn); }
 .tabbar { display: none; }
 

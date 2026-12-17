@@ -4,6 +4,7 @@ import { isNativeApp } from '../import/web'
 import { localSide } from './localSide'
 import { peerCandidates } from './pairing'
 import { PeerUnreachable, signedTransport } from './peerAuth'
+import { announceConflicts, loadBase, saveBase } from './conflict'
 import { syncWithPeer, type PeerSyncReport } from './peerEngine'
 
 const PING_TIMEOUT_MS = 6000
@@ -128,7 +129,11 @@ async function runPeerSync(): Promise<PeerSyncReport> {
 
 async function syncAt(baseUrl: string, token: string): Promise<PeerSyncReport> {
   const transport = signedTransport(baseUrl, token)
-  const report = await syncWithPeer(localSide, transport)
+  // One pairing at a time, so one base; a new pairing can at worst make a needless copy, never lose an edit.
+  const base = loadBase('peer')
+  const report = await syncWithPeer(localSide, transport, { base })
+  saveBase('peer', base)
+  announceConflicts(report.conflicts ?? [])
   // Refresh the computer's address list while connected, so the next fallback has current addresses.
   const res = await transport.call({ op: 'peerInfo' }).catch(() => null)
   const info: PeerInfo | null = res?.ok && Array.isArray(res.urls) ? { urls: peerCandidates('', res.urls) } : null

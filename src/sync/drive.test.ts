@@ -110,6 +110,7 @@ function createFakeDrive(pageSize = 2) {
 // The sync module's dependencies: app state, the blob store and Google sign-in.
 const state = { items: [] as Item[], settings: { googleClientId: 'x.apps.googleusercontent.com' } as Record<string, unknown> }
 const blobs = new Map<string, BlobRecord>()
+let copySeq = 0
 
 vi.mock('../data/store', () => ({
   getState: () => state,
@@ -118,6 +119,7 @@ vi.mock('../data/store', () => ({
     for (const i of incoming) if (!map.has(i.id) || i.updatedAt > map.get(i.id)!.updatedAt) map.set(i.id, i)
     state.items = [...map.values()]
   },
+  newId: () => `copy${String(++copySeq).padStart(4, '0')}`,
   saveSettings: async (patch: Record<string, unknown>) => {
     state.settings = { ...state.settings, ...patch }
   },
@@ -139,11 +141,18 @@ const mk = (title: string, updatedAt: number, over: Partial<Item> = {}): Item =>
   id: `drv${String(++n).padStart(5, '0')}`, type: 'note', title, content: `${title} body`, folder: '', tags: [], status: 'organized', createdAt: 1, updatedAt, ...over,
 })
 
-/** One device: its own items and blob store, swapped in while it syncs. */
+/** Per-device localStorage: the sync base (what this device and Drive last agreed on) lives there. */
+function storage() {
+  const m = new Map<string, string>()
+  return { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => void m.set(k, v), removeItem: (k: string) => void m.delete(k) }
+}
+
+/** One device: its own items, blob store and local storage, swapped in while it syncs. */
 function device(items: Item[] = [], blobRecs: BlobRecord[] = []) {
-  return { items, blobs: new Map(blobRecs.map((b) => [b.id, b])) }
+  return { items, blobs: new Map(blobRecs.map((b) => [b.id, b])), storage: storage() }
 }
 async function syncAs(dev: ReturnType<typeof device>) {
+  vi.stubGlobal('localStorage', dev.storage)
   state.items = dev.items
   blobs.clear()
   dev.blobs.forEach((v, k) => blobs.set(k, v))
@@ -221,6 +230,42 @@ describe('Google Drive sync against a Drive v3 stand-in', () => {
     const a = device()
     expect(await syncAs(a)).toMatchObject({ pulled: 0 })
     expect(a.items).toHaveLength(0)
+  })
+
+  it('keeps both edits when two devices changed the same note between syncs', async () => {
+    const note = mk('Plan', 10)
+    const a = device([note])
+    const b = device()
+    await syncAs(a)
+    await syncAs(b)
+    a.items = a.items.map((i) => (i.id === note.id ? { ...i, content: 'edited on A', updatedAt: 30 } : i))
+    b.items = b.items.map((i) => (i.id === note.id ? { ...i, content: 'edited on B', updatedAt: 40 } : i))
+
+    await syncAs(b) // B first: nothing changed on Drive since B last synced, so a plain push
+    const report = await syncAs(a) // A: both A and Drive moved on, so A keeps its own edit as a copy
+
+    expect(report).toMatchObject({ pulled: 1, conflicts: 1 })
+    expect(a.items.find((i) => i.id === note.id)?.content).toBe('edited on B')
+    const copy = a.items.find((i) => i.id !== note.id)!
+    expect(copy).toMatchObject({ content: 'edited on A', title: expect.stringMatching(/^Plan \(conflict copy /) })
+    await syncAs(b)
+    expect(b.items.map((i) => i.content).sort()).toEqual(['edited on A', 'edited on B'])
+    expect(await syncAs(a)).toMatchObject({ pushed: 0, pulled: 0 })
+  })
+
+  it('keeps the Drive version as the copy when this device has the newer edit', async () => {
+    const note = mk('Plan', 10)
+    const a = device([note])
+    const b = device()
+    await syncAs(a)
+    await syncAs(b)
+    b.items = b.items.map((i) => (i.id === note.id ? { ...i, content: 'edited on B', updatedAt: 40 } : i))
+    a.items = a.items.map((i) => (i.id === note.id ? { ...i, content: 'edited on A', updatedAt: 50 } : i))
+    await syncAs(b)
+    expect(await syncAs(a)).toMatchObject({ pushed: 1, conflicts: 1 })
+    await syncAs(b)
+    expect(b.items.find((i) => i.id === note.id)?.content).toBe('edited on A')
+    expect(b.items.map((i) => i.content).sort()).toEqual(['edited on A', 'edited on B'])
   })
 
   it('signs out and says so when Google rejects the token', async () => {

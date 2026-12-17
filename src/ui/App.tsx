@@ -134,8 +134,21 @@ export function App() {
     window.addEventListener('mv:quick', onQuick)
     const onHelp = () => setHelp(true)
     window.addEventListener('mv:help', onHelp)
+    // Sync kept both sides of an edit made on two devices (sync/conflict.ts): say where the other version went.
+    const onConflicts = (e: Event) => {
+      const copies = (e as CustomEvent<Item[]>).detail
+      const one = copies.length === 1
+      toast(
+        one ? `“${copies[0].title.replace(/ \(conflict copy [^)]*\)$/, '')}” was edited on two devices. Both versions are kept.`
+          : `${copies.length} notes were edited on two devices. Both versions of each are kept.`,
+        'warn',
+        { label: one ? 'Open copy' : 'View', href: one ? href({ name: 'item', id: copies[0].id }) : '#/library?c=new' },
+      )
+    }
+    window.addEventListener('mv:conflicts', onConflicts)
     return () => {
       window.removeEventListener('mv:help', onHelp)
+      window.removeEventListener('mv:conflicts', onConflicts)
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('paste', onPaste)
       window.removeEventListener('drop', onDrop)
