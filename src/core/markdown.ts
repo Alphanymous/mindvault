@@ -115,9 +115,25 @@ export function titleFromFileName(name: string): string {
 }
 
 /** Plain-text excerpt for lists and search results. */
-export function excerpt(text: string, max = 180): string {
-  const plain = parseFrontmatter(text)
-    .body.replace(/```[\s\S]*?```/g, ' ')
+/** Titles compared the way a reader sees them: case, spacing and trailing `#`s ignored. */
+export function sameTitle(a: string, b: string): boolean {
+  const norm = (s: string) => s.replace(/\s+#+\s*$/, '').replace(/\s+/g, ' ').trim().toLowerCase()
+  return !!norm(a) && norm(a) === norm(b)
+}
+
+/** The body without its first line when that line is a heading repeating `title` (the item header already shows it). */
+export function dropTitleHeading(body: string, title: string): string {
+  const m = /^\s*#{1,6}[ \t]+(.+)(?:\n|$)/.exec(body)
+  return m && sameTitle(m[1], title) ? body.slice(m[0].length) : body
+}
+
+export function excerpt(text: string, max = 180, title?: string): string {
+  const body = parseFrontmatter(text).body
+  const plain = (title ? dropTitleHeading(body, title) : body)
+    .replace(/```[\s\S]*?```/g, ' ')
+    // task boxes at the start of a list item, and callout markers like [!note] or [!tip]-
+    .replace(/^(\s*(?:[-*+]|\d+[.)])\s+)\[[ xX]\]\s+/gm, '$1')
+    .replace(/^(\s*>\s*)\[![\w-]+\][+-]?/gm, '$1')
     .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
     .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
     .replace(/\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]/g, '$1')

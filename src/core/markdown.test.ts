@@ -55,4 +55,16 @@ describe('titles and excerpts', () => {
   it('builds a plain excerpt', () => {
     expect(excerpt('# Hi\n\nSome **bold** [link](http://x) and [[Wiki|alias]]', 100)).toBe('Hi Some bold link and Wiki')
   })
+  it('drops task boxes and callout markers', () => {
+    expect(excerpt('- [ ] a task\n- [x] done task\n* [X] loud\n\n> [!note] Callout\n> body\n> [!tip]- Folded', 100))
+      .toBe('a task done task loud Callout body Folded')
+  })
+  it('keeps brackets that are not task boxes', () => {
+    expect(excerpt('Array [ ] and [x] in prose', 100)).toBe('Array [ ] and [x] in prose')
+  })
+  it('drops a leading heading that repeats the title', () => {
+    expect(excerpt('---\ntags: a\n---\n# Sleep  and focus\n\nBody text.', 100, 'Sleep and Focus')).toBe('Body text.')
+    expect(excerpt('# Other heading\n\nBody text.', 100, 'Sleep and focus')).toBe('Other heading Body text.')
+    expect(excerpt('Intro first\n# Sleep and focus', 100, 'Sleep and focus')).toBe('Intro first Sleep and focus')
+  })
 })

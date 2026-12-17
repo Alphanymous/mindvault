@@ -109,7 +109,7 @@ export function AnnotatedMarkdown({ item, source }: { item: Item; source: string
 
   return (
     <div ref={box} onMouseUp={onSelect} onTouchEnd={() => setTimeout(onSelect, 50)} onKeyUp={onSelect}>
-      <Markdown source={source} />
+      <Markdown source={source} title={item.title} />
       {pending && (
         <HighlightToolbar
           pending={pending}

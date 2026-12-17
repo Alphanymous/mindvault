@@ -221,7 +221,7 @@ export function LibraryCard({ item }: { item: Item }) {
           <span className="muted small">{item.folder || 'Unfiled'}</span>
         </div>
         <h3 className="clamp2">{item.title}</h3>
-        <p className="muted clamp3">{excerpt(item.content, 160)}</p>
+        <p className="muted clamp3">{excerpt(item.content, 160, item.title)}</p>
         <div className="meta">
           <span>{item.url ? hostOf(item.url) : meta.label}</span>
           <span>{timeAgo(item.updatedAt)}</span>
